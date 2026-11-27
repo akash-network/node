@@ -40,6 +40,25 @@ Goal of the upgrade here
 Add new upgrades after this line based on the template above
 -----
 
+##### v2.3.0
+
+###### Description
+
+Installs x/hold, which captures the staking and distribution payouts of the
+compromised wallets listed in `pendingWallets` (`upgrades/software/v2.3.0/pending_wallets.go`).
+From the upgrade height on, unbondings of those wallets that complete, and the
+rewards and commission distribution pays them, move to the hold module account
+and are recorded per wallet for a later claim. The handler clears each tracked
+wallet's custom withdraw address, and an ante decorator rejects new ones. A
+wallet with no coins and nothing left in staking is not tracked: it is skipped
+at the upgrade, and removed once its last unbonding is swept. A wallet still
+holding coins then stays tracked. The handler rejects a source version map that
+already contains hold.
+
+- Stores
+    - added stores
+        - `hold`
+
 ##### v2.2.0
 
 ###### Description

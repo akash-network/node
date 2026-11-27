@@ -30,6 +30,7 @@ import (
 	"pkg.akt.dev/node/v2/x/deployment"
 	"pkg.akt.dev/node/v2/x/epochs"
 	"pkg.akt.dev/node/v2/x/escrow"
+	"pkg.akt.dev/node/v2/x/hold"
 	"pkg.akt.dev/node/v2/x/market"
 	"pkg.akt.dev/node/v2/x/oracle"
 	"pkg.akt.dev/node/v2/x/provider"
@@ -50,6 +51,7 @@ func akashModuleBasics() []module.AppModuleBasic {
 		awasm.AppModuleBasic{},
 		bme.AppModuleBasic{},
 		sink.AppModuleBasic{},
+		hold.AppModuleBasic{},
 	}
 }
 
@@ -91,5 +93,6 @@ func orderInitGenesis(_ []string) []string {
 		awasm.ModuleName,
 		wasmtypes.ModuleName,
 		sink.ModuleName,
+		hold.ModuleName,
 	}
 }

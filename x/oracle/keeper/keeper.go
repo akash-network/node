@@ -77,7 +77,7 @@ type keeper struct {
 	}
 }
 
-// NewKeeper creates and returns an instance of take keeper
+// NewKeeper creates and returns an instance of oracle keeper
 func NewKeeper(cdc codec.BinaryCodec, skey *storetypes.KVStoreKey, tkey *storetypes.TransientStoreKey, authority string) Keeper {
 	ssvc := runtime.NewKVStoreService(skey)
 	tsvc := runtime.NewTransientStoreService(tkey)

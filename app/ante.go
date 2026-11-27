@@ -7,14 +7,16 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/auth/ante"
 	govkeeper "github.com/cosmos/cosmos-sdk/x/gov/keeper"
 
+	holdkeeper "pkg.akt.dev/node/v2/x/hold/keeper"
 	sinkkeeper "pkg.akt.dev/node/v2/x/sink/keeper"
 )
 
 // HandlerOptions extends the SDK's AnteHandler options
 type HandlerOptions struct {
 	ante.HandlerOptions
-	CDC       codec.BinaryCodec
-	GovKeeper *govkeeper.Keeper
+	CDC        codec.BinaryCodec
+	GovKeeper  *govkeeper.Keeper
+	HoldKeeper holdkeeper.Keeper
 }
 
 // NewAnteHandler returns an AnteHandler that checks and increments sequence
@@ -45,12 +47,17 @@ func NewAnteHandler(options HandlerOptions) (sdk.AnteHandler, error) {
 		return nil, sdkerrors.ErrLogic.Wrap("akash feegrant keeper is required for ante builder")
 	}
 
+	if options.HoldKeeper == nil {
+		return nil, sdkerrors.ErrLogic.Wrap("akash hold keeper is required for ante builder")
+	}
+
 	anteDecorators := []sdk.AnteDecorator{
 		ante.NewSetUpContextDecorator(), // outermost AnteDecorator. SetUpContext must be called first
 		ante.NewValidateBasicDecorator(),
 		ante.NewTxTimeoutHeightDecorator(),
 		ante.NewValidateMemoDecorator(options.AccountKeeper),
 		sinkkeeper.NewDepositDecorator(),
+		holdkeeper.NewWithdrawAddressDecorator(options.HoldKeeper),
 		ante.NewConsumeGasForTxSizeDecorator(options.AccountKeeper),
 		ante.NewDeductFeeDecorator(options.AccountKeeper, options.BankKeeper, options.FeegrantKeeper, nil),
 		ante.NewSetPubKeyDecorator(options.AccountKeeper), // SetPubKeyDecorator must be called before all signature verification decorators

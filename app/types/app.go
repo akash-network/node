@@ -68,6 +68,7 @@ import (
 	dvbeta "pkg.akt.dev/go/node/deployment/v1beta3"
 	epochstypes "pkg.akt.dev/go/node/epochs/v1beta1"
 	etypes "pkg.akt.dev/go/node/escrow/module"
+	htypes "pkg.akt.dev/go/node/hold/v1"
 	mtypes "pkg.akt.dev/go/node/market/v1"
 	mvbeta "pkg.akt.dev/go/node/market/v1beta5"
 	otypes "pkg.akt.dev/go/node/oracle/v2"
@@ -83,6 +84,8 @@ import (
 	dkeeper "pkg.akt.dev/node/v2/x/deployment/keeper"
 	epochskeeper "pkg.akt.dev/node/v2/x/epochs/keeper"
 	ekeeper "pkg.akt.dev/node/v2/x/escrow/keeper"
+	"pkg.akt.dev/node/v2/x/hold"
+	holdkeeper "pkg.akt.dev/node/v2/x/hold/keeper"
 	mhooks "pkg.akt.dev/node/v2/x/market/hooks"
 	mkeeper "pkg.akt.dev/node/v2/x/market/keeper"
 	okeeper "pkg.akt.dev/node/v2/x/oracle/keeper"
@@ -131,6 +134,7 @@ type AppKeepers struct {
 		Oracle     okeeper.Keeper
 		Provider   pkeeper.IKeeper
 		Sink       sinkkeeper.Keeper
+		Hold       holdkeeper.Keeper
 		Wasm       wkeeper.Keeper
 	}
 
@@ -271,6 +275,8 @@ func (app *App) InitNormalKeepers(
 	invCheckPeriod uint,
 ) {
 
+	authority := authtypes.NewModuleAddress(govtypes.ModuleName)
+
 	legacyAmino := encodingConfig.Amino
 
 	app.Keepers.Cosmos.Acct = authkeeper.NewAccountKeeper(
@@ -280,7 +286,7 @@ func (app *App) InitNormalKeepers(
 		maccPerms,
 		addresscodec.NewBech32Codec(sdk.GetConfig().GetBech32AccountAddrPrefix()),
 		AccountAddressPrefix,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 		authkeeper.WithUnorderedTransactions(true),
 	)
 
@@ -289,7 +295,7 @@ func (app *App) InitNormalKeepers(
 		runtime.NewKVStoreService(app.keys[banktypes.StoreKey]),
 		app.Keepers.Cosmos.Acct,
 		blockedAddresses,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 		app.Log,
 	)
 
@@ -305,7 +311,7 @@ func (app *App) InitNormalKeepers(
 		app.Keepers.Cosmos.Acct,
 		app.Keepers.Cosmos.Bank,
 		app.Keepers.Akash.Epochs,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String())
+		authority.String())
 
 	app.Keepers.Cosmos.Crisis = crisiskeeper.NewKeeper( //nolint: staticcheck
 		cdc,
@@ -313,7 +319,7 @@ func (app *App) InitNormalKeepers(
 		invCheckPeriod,
 		app.Keepers.Cosmos.Bank,
 		authtypes.FeeCollectorName,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 		addresscodec.NewBech32Codec(sdk.GetConfig().GetBech32AccountAddrPrefix()),
 	)
 
@@ -330,7 +336,7 @@ func (app *App) InitNormalKeepers(
 		runtime.NewKVStoreService(app.keys[stakingtypes.StoreKey]),
 		app.Keepers.Cosmos.Acct,
 		app.Keepers.Cosmos.Bank,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 		addresscodec.NewBech32Codec(sdk.GetConfig().GetBech32ValidatorAddrPrefix()),
 		addresscodec.NewBech32Codec(sdk.GetConfig().GetBech32ConsensusAddrPrefix()),
 	)
@@ -342,7 +348,7 @@ func (app *App) InitNormalKeepers(
 		app.Keepers.Cosmos.Bank,
 		app.Keepers.Cosmos.Staking,
 		authtypes.FeeCollectorName,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 	)
 
 	app.Keepers.Cosmos.Slashing = slashingkeeper.NewKeeper(
@@ -350,7 +356,7 @@ func (app *App) InitNormalKeepers(
 		legacyAmino,
 		runtime.NewKVStoreService(app.keys[slashingtypes.StoreKey]),
 		app.Keepers.Cosmos.Staking,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 	)
 
 	// register IBC Keeper
@@ -359,7 +365,7 @@ func (app *App) InitNormalKeepers(
 		runtime.NewKVStoreService(app.keys[ibcexported.StoreKey]),
 		app.GetSubspace(ibcexported.ModuleName),
 		app.Keepers.Cosmos.Upgrade,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 	)
 
 	// create evidence keeper with evidence router
@@ -379,7 +385,7 @@ func (app *App) InitNormalKeepers(
 		app.Keepers.Cosmos.Acct,
 		app.Keepers.Cosmos.Bank,
 		authtypes.FeeCollectorName,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 	)
 
 	// register the proposal types
@@ -407,7 +413,7 @@ func (app *App) InitNormalKeepers(
 		app.Keepers.Cosmos.Distr,
 		bApp.MsgServiceRouter(),
 		govConfig,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 	)
 
 	app.Keepers.Cosmos.Gov.SetLegacyRouter(govRouter)
@@ -428,7 +434,7 @@ func (app *App) InitNormalKeepers(
 		bApp.MsgServiceRouter(),
 		app.Keepers.Cosmos.Acct,
 		app.Keepers.Cosmos.Bank,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 	)
 
 	/// Light client modules
@@ -442,7 +448,7 @@ func (app *App) InitNormalKeepers(
 		cdc,
 		app.keys[otypes.StoreKey],
 		app.tkeys[otypes.TStoreKey],
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 	)
 
 	app.Keepers.Akash.Bme = bmekeeper.NewKeeper(
@@ -450,7 +456,7 @@ func (app *App) InitNormalKeepers(
 		app.keys[bmetypes.StoreKey],
 		app.tkeys[bmetypes.TStoreKey],
 		app.AC,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 		app.Keepers.Cosmos.Acct,
 		app.Keepers.Cosmos.Bank,
 		app.Keepers.Akash.Oracle,
@@ -470,7 +476,7 @@ func (app *App) InitNormalKeepers(
 		cdc,
 		app.keys[mtypes.StoreKey],
 		app.Keepers.Akash.Escrow,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 	)
 
 	app.Keepers.Akash.Deployment = dkeeper.NewKeeper(
@@ -481,7 +487,7 @@ func (app *App) InitNormalKeepers(
 		app.Keepers.Akash.Market,
 		app.Keepers.Cosmos.Authz,
 		app.Keepers.Cosmos.Bank,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 	)
 
 	app.Keepers.Akash.Provider = pkeeper.NewKeeper(
@@ -499,10 +505,26 @@ func (app *App) InitNormalKeepers(
 		app.keys[ctypes.StoreKey],
 	)
 
+	app.Keepers.Akash.Hold = holdkeeper.NewKeeper(
+		cdc,
+		app.keys[htypes.StoreKey],
+		app.tkeys[htypes.TStoreKey],
+		app.Keepers.Cosmos.Acct,
+		app.Keepers.Cosmos.Bank,
+		app.Keepers.Cosmos.Distr,
+		app.Keepers.Cosmos.Staking,
+		authority.String(),
+	)
+
+	// Redirect distribution payouts to pending wallets into the hold module
+	// account. The bank keepers given to staking and distribution share this
+	// restriction chain.
+	app.Keepers.Cosmos.Bank.AppendSendRestriction(app.Keepers.Akash.Hold.SendRestriction)
+
 	app.Keepers.Akash.Wasm = wkeeper.NewKeeper(
 		cdc,
 		app.keys[wtypes.StoreKey],
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 	)
 
 	wOpts := make([]wasmkeeper.Option, 0, len(wasmOpts)+2)
@@ -541,7 +563,7 @@ func (app *App) InitNormalKeepers(
 		wasmConfig,
 		wasmVMConfig,
 		wasmCapabilities,
-		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+		authority.String(),
 		wOpts...,
 	)
 	app.Keepers.Cosmos.Wasm = &wasmKeeper
@@ -647,6 +669,7 @@ func kvStoreKeys() []string {
 		otypes.StoreKey,
 		bmetypes.StoreKey,
 		sinktypes.StoreKey,
+		hold.StoreKey,
 	}
 
 	return keys
@@ -658,6 +681,7 @@ func transientStoreKeys() []string {
 		sinktypes.TStoreKey,
 		bmetypes.TStoreKey,
 		otypes.TStoreKey,
+		hold.TStoreKey,
 	}
 }
 

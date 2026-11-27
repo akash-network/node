@@ -8,6 +8,7 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	ibctransfertypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 	emodule "pkg.akt.dev/go/node/escrow/module"
+	htypes "pkg.akt.dev/go/node/hold/v1"
 
 	sinktypes "pkg.akt.dev/go/node/sink/v1"
 	bmemodule "pkg.akt.dev/node/v2/x/bme"
@@ -19,6 +20,7 @@ func ModuleAccountPerms() map[string][]string {
 		bmemodule.ModuleName:           {authtypes.Burner, authtypes.Minter},
 		emodule.ModuleName:             nil,
 		sinktypes.ModuleName:           nil,
+		htypes.ModuleName:              nil,
 		distrtypes.ModuleName:          nil,
 		minttypes.ModuleName:           {authtypes.Minter},
 		stakingtypes.BondedPoolName:    {authtypes.Burner, authtypes.Staking},

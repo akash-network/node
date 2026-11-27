@@ -47,6 +47,7 @@ import (
 	ctypes "pkg.akt.dev/go/node/cert/v1"
 	dtypes "pkg.akt.dev/go/node/deployment/v1"
 	epochstypes "pkg.akt.dev/go/node/epochs/v1beta1"
+	htypes "pkg.akt.dev/go/node/hold/v1"
 	mtypes "pkg.akt.dev/go/node/market/v1"
 	ptypes "pkg.akt.dev/go/node/provider/v1beta4"
 	sinktypes "pkg.akt.dev/go/node/sink/v1"
@@ -368,6 +369,12 @@ func TestAppImportExport(t *testing.T) {
 		},
 		{
 			sinktypes.StoreKey,
+			appA,
+			appB,
+			[][]byte{},
+		},
+		{
+			htypes.StoreKey,
 			appA,
 			appB,
 			[][]byte{},

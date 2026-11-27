@@ -10,7 +10,7 @@
 
 [Akash](https://akash.network) is a secure, transparent, and decentralized cloud computing marketplace that connects those who need computing resources (tenants) with those that have computing capacity to lease (providers).
 
-For a high-level overview of the Akash protocol and network economics, check out the [whitepaper](https://ipfs.io/ipfs/QmVwsi5kTrg7UcUEGi5UfdheVLBWoHjze2pHy4tLqYvLYv); a detailed protocol definition can be 
+For a high-level overview of the Akash protocol and network economics, check out the [whitepaper](https://ipfs.io/ipfs/QmVwsi5kTrg7UcUEGi5UfdheVLBWoHjze2pHy4tLqYvLYv); a detailed protocol definition can be
 found in the [design documentation](https://docs.akash.network); and the target workload definition spec is [here](https://docs.akash.network/sdl).
 
 For an indepth understanding of the code [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/akash-network/node)
@@ -27,8 +27,8 @@ To become a contributor, please see the guide on [contributing](CONTRIBUTING.md)
 
 The `main` branch contains new features and is under active development; the `mainnet/main` branch contains the current, stable release.
 
-* **stable** releases will have even minor numbers ( `v0.8.0` ) and be cut from the `mainnet/main` branch.
-* **unstable** releases will have odd minor numbers ( `v0.9.0` ) and be cut from the `main` branch.
+- **stable** releases will have even minor numbers ( `v0.8.0` ) and be cut from the `mainnet/main` branch.
+- **unstable** releases will have odd minor numbers ( `v0.9.0` ) and be cut from the `main` branch.
 
 ## Akash Suite
 
@@ -39,7 +39,7 @@ implements the decentralized exchange as well as client functionality to access 
 
 ## Get Started with Akash
 
-The easiest way to get started with Akash is by following the [Quick Start Guide](https://docs.akash.network/guides/deploy) to get started. 
+The easiest way to get started with Akash is by following the [Quick Start Guide](https://docs.akash.network/guides/deploy) to get started.
 
 ## Join the Community
 
@@ -54,55 +54,58 @@ The easiest way to get started with Akash is by following the [Quick Start Guide
 
 # Supported platforms
 
-Platform | Arch | Status
---- | --- | :---
-Darwin | amd64 | ✅ **Supported**
-Darwin | arm64 | ✅ **Supported**
-Linux | amd64 | ✅ **Supported**
-Linux | arm64 (aka aarch64) | ✅ **Supported**
+| Platform | Arch                | Status           |
+| -------- | ------------------- | :--------------- |
+| Darwin   | amd64               | ✅ **Supported** |
+| Darwin   | arm64               | ✅ **Supported** |
+| Linux    | amd64               | ✅ **Supported** |
+| Linux    | arm64 (aka aarch64) | ✅ **Supported** |
 
 # Installing
 
 The [latest](https://github.com/akash-network/node/releases/latest) binary release can be installed with [Homebrew](https://brew.sh/):
 
 ```sh
-$ brew tap akash-network/tap
-$ brew install akash
+brew tap akash-network/tap
+brew install akash
 ```
 
 Or [GoDownloader](https://github.com/goreleaser/godownloader):
 
 ```sh
-$ curl -sSfL https://raw.githubusercontent.com/akash-network/node/main/install.sh | sh
+curl -sSfL https://raw.githubusercontent.com/akash-network/node/main/install.sh | sh
 ```
 
 Or install a specific version with [GoDownloader](https://github.com/goreleaser/godownloader)
 
 ```sh
-$ curl -sSfL https://raw.githubusercontent.com/akash-network/node/main/install | sh -s -- v0.22.0
+curl -sSfL https://raw.githubusercontent.com/akash-network/node/main/install | sh -s -- v0.22.0
 ```
 
 ## Development environment
+
 [This doc](https://github.com/akash-network/node/blob/main/_docs/development-environment.md) guides through setting up local development environment
 
-Akash is developed and tested with [golang 1.21.0+](https://golang.org/). 
+Akash is developed and tested with [golang 1.21.0+](https://golang.org/).
 Building requires a working [golang](https://golang.org/) installation, a properly set `GOPATH`, and `$GOPATH/bin` present in `$PATH`.
 It is also required to have C/C++ compiler installed (gcc/clang) as there are C dependencies in use (libusb/libhid)
 Akash build process and examples are heavily tied to Makefile.
 
-
 ## Building from Source
+
 Command below will compile akash executable and put it into `.cache/bin`
+
 ```shell
 make akash # akash is set as default target thus `make` is equal to `make akash`
 ```
+
 once binary compiled it exempts system-wide installed akash within akash repo
 
 ## Running
 
 We use thin integration testing environments to simplify
-the development and testing process.  We currently have three environments:
+the development and testing process. We currently have three environments:
 
-* [Single node](_run/lite): simple (no workloads) single node running locally.
-* [Single node with workloads](_run/single): single node and provider running locally, running workloads within a virtual machine.
-* [full k8s](_run/kube): same as above but with node and provider running inside Kubernetes.
+- [Single node](_run/lite): simple (no workloads) single node running locally.
+- [Single node with workloads](_run/single): single node and provider running locally, running workloads within a virtual machine.
+- [full k8s](_run/kube): same as above but with node and provider running inside Kubernetes.
