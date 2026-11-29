@@ -1,4 +1,13 @@
 {
+    "v2.3.0": {
+        "modules": {
+            "added": [
+                "hold"
+            ]
+        },
+        "migrations": {
+        }
+    },
     "v2.2.0": {
         "modules": {
             "added": [

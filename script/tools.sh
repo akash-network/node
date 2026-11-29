@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+set -eo pipefail
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 SEMVER=$SCRIPT_DIR/semver.sh
 
@@ -40,18 +42,19 @@ function get_gotoolchain() {
 		toolfile=$GOWORK
 	fi
 
-	gotoolchain=$(grep -E '^toolchain go[0-9]{1,}.[0-9]{1,}.[0-9]{1,}$' <"$toolfile" | cut -d ' ' -f 2 | tr -d '\n')
+	gotoolchain=$(grep -E '^toolchain go[0-9]{1,}.[0-9]{1,}.[0-9]{1,}$' <"$toolfile" | cut -d ' ' -f 2 | tr -d '\n' || true)
 	goversion=$(grep -E '^go [0-9]{1,}.[0-9]{1,}(.[0-9]{1,})?$' <"$toolfile" | cut -d ' ' -f 2 | tr -d '\n')
 
-	if [[ ${gotoolchain} == "" ]]; then
-		gotoolchain=go$goversion
+	# Since Go 1.21 a two-component go line (go 1.25) names a language
+	# version, not a release; the first release of it is go1.25.0.
+	if [[ ${goversion} =~ ^1\.([0-9]+)$ ]] && ((BASH_REMATCH[1] >= 21)); then
+		goversion=${goversion}.0
 	fi
 
 	if [[ ${gotoolchain} == "" ]]; then
 		# determine go toolchain from go version in go.mod
 		if which go >/dev/null 2>&1; then
-			# shellcheck disable=SC2086
-			local_goversion=$(env -i HOME="$HOME" GOTOOLCHAIN=local $SHELL -l -c "go version | cut -d ' ' -f 3 | sed 's/go*//' | tr -d '\n'")
+			local_goversion=$(GOTOOLCHAIN=local $SHELL -l -c "go version | cut -d ' ' -f 3 | sed 's/go*//' | tr -d '\n'")
 			if ! [[ $($SEMVER compare "v$local_goversion" v"$goversion") -ge 0 ]]; then
 				goversion=$local_goversion
 			else

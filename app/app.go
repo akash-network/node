@@ -11,6 +11,7 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/rakyll/statik/fs"
 	"github.com/spf13/cast"
+	htypes "pkg.akt.dev/go/node/hold/v1"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	tmjson "github.com/cometbft/cometbft/libs/json"
@@ -275,8 +276,9 @@ func NewApp(
 			SignModeHandler: encodingConfig.TxConfig.SignModeHandler(),
 			SigGasConsumer:  ante.DefaultSigVerificationGasConsumer,
 		},
-		CDC:       app.cdc,
-		GovKeeper: app.Keepers.Cosmos.Gov,
+		CDC:        app.cdc,
+		GovKeeper:  app.Keepers.Cosmos.Gov,
+		HoldKeeper: app.Keepers.Akash.Hold,
 	}
 
 	anteHandler, err := NewAnteHandler(anteOpts)
@@ -409,9 +411,10 @@ func orderBeginBlockers(modules []string) []string {
 func orderEndBlockers(modules []string) []string {
 	ord := partialord.NewPartialOrdering(modules)
 
-	// Staking must be after gov.
-	ord.FirstElements(govtypes.ModuleName, stakingtypes.ModuleName)
-	//ord.Before(govtypes.ModuleName, )
+	// Staking must be after gov. Hold must run right after staking: it moves
+	// the unbonded coins staking just paid to pending wallets, before any other
+	// module can touch them.
+	ord.FirstElements(govtypes.ModuleName, stakingtypes.ModuleName, htypes.ModuleName)
 
 	return ord.TotalOrdering()
 }

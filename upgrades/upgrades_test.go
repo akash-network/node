@@ -11,6 +11,10 @@ import (
 	utypes "pkg.akt.dev/node/v2/upgrades/types"
 )
 
+func TestUpgradesRegistered(t *testing.T) {
+	require.Contains(t, utypes.GetUpgradesList(), "v2.3.0")
+}
+
 func TestUpgradesName(t *testing.T) {
 	upgrades := utypes.GetUpgradesList()
 	require.NotNil(t, upgrades)

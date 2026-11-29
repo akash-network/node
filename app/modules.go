@@ -40,6 +40,7 @@ import (
 	"pkg.akt.dev/node/v2/x/deployment"
 	"pkg.akt.dev/node/v2/x/epochs"
 	"pkg.akt.dev/node/v2/x/escrow"
+	"pkg.akt.dev/node/v2/x/hold"
 	"pkg.akt.dev/node/v2/x/market"
 	"pkg.akt.dev/node/v2/x/oracle"
 	"pkg.akt.dev/node/v2/x/provider"
@@ -214,6 +215,10 @@ func appModules(
 			app.Keepers.Cosmos.Acct,
 			app.Keepers.Cosmos.Bank,
 		),
+		hold.NewAppModule(
+			app.cdc,
+			app.Keepers.Akash.Hold,
+		),
 		wasm.NewAppModule(
 			app.cdc,
 			app.Keepers.Cosmos.Wasm,
@@ -255,13 +260,6 @@ func appSimModules(
 			app.Keepers.Cosmos.Acct,
 			app.Keepers.Cosmos.Bank,
 			app.Keepers.Cosmos.FeeGrant,
-			app.interfaceRegistry,
-		),
-		authzmodule.NewAppModule(
-			app.cdc,
-			app.Keepers.Cosmos.Authz,
-			app.Keepers.Cosmos.Acct,
-			app.Keepers.Cosmos.Bank,
 			app.interfaceRegistry,
 		),
 		gov.NewAppModule(
@@ -376,6 +374,12 @@ func appSimModules(
 			app.Keepers.Cosmos.Bank,
 			app.MsgServiceRouter(),
 			app.GetSubspace(wasmtypes.ModuleName),
+		),
+		// After bank: hold's simulated genesis funds the hold module account
+		// in bank's genesis.
+		hold.NewAppModule(
+			app.cdc,
+			app.Keepers.Akash.Hold,
 		),
 	}
 }
