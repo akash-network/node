@@ -105,7 +105,7 @@ func (qs Querier) LedgerRecords(ctx context.Context, req *types.QueryLedgerRecor
 
 		_, id, err := LedgerRecordIDKey.Decode(pkBytes)
 		if err != nil {
-			return nil, status.Error(codes.Internal, err.Error())
+			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
 		resumeID = &id
 
