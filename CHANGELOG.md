@@ -47,4 +47,5 @@ Ref: https://keepachangelog.com/en/1.0.0/
 ### Bug Fixes
 
 * (market) Reject undecodable bids and leases pagination keys as invalid requests so clients can restart catch-up.
+* (deployment) Reject undecodable deployments pagination keys as invalid requests so clients can restart catch-up.
 * Fix bug in ditribution and querying rewards
