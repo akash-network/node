@@ -360,7 +360,7 @@ func (k Querier) Bids(c context.Context, req *types.QueryBidsRequest) (*types.Qu
 
 		_, pk, err := k.bids.KeyCodec().Decode(pkBytes)
 		if err != nil {
-			return nil, status.Error(codes.Internal, err.Error())
+			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
 		resumePK = &pk
 
@@ -739,7 +739,7 @@ func (k Querier) Leases(c context.Context, req *types.QueryLeasesRequest) (*type
 
 		_, pk, err := k.leases.KeyCodec().Decode(pkBytes)
 		if err != nil {
-			return nil, status.Error(codes.Internal, err.Error())
+			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
 		resumePK = &pk
 
