@@ -7,45 +7,61 @@ import (
 	"cosmossdk.io/collections"
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 
 	types "pkg.akt.dev/go/node/hold/v1"
 )
 
-// IsPending reports whether the staking and distribution payouts of wallet
-// are held.
-func (k *keeper) IsPending(ctx context.Context, wallet sdk.AccAddress) (bool, error) {
-	return k.pendingWallets.Has(ctx, wallet)
+// IsFrozen reports whether wallet is frozen: it may sign, and pay fees for,
+// only the allowed messages, the send restriction keeps transfers out of it,
+// and its staking and distribution payouts are held.
+func (k *keeper) IsFrozen(ctx context.Context, wallet sdk.AccAddress) (bool, error) {
+	return k.frozenWallets.Has(ctx, wallet)
 }
 
-// AddPendingWallets holds the future staking and distribution payouts of each
-// wallet. A wallet already pending is skipped, so later upgrades may list it
-// again. A custom withdraw address is cleared, so rewards are paid to the
-// wallet itself and redirected to hold.
-func (k *keeper) AddPendingWallets(ctx sdk.Context, wallets []sdk.AccAddress) error {
+// FreezeWallet freezes wallet for MsgFreeze. It rejects a wallet already
+// frozen, and one without an account that can sign, so a passed proposal
+// naming gov fails instead of freezing it.
+func (k *keeper) FreezeWallet(ctx sdk.Context, wallet sdk.AccAddress) error {
+	if err := sdk.VerifyAddressFormat(wallet); err != nil {
+		return errorsmod.Wrap(err, "frozen wallet")
+	}
+
+	frozen, err := k.frozenWallets.Has(ctx, wallet)
+	if err != nil {
+		return err
+	}
+
+	if frozen {
+		return types.ErrFrozenWallet.Wrapf("%s is already frozen", wallet)
+	}
+
+	if !k.canSign(ctx, wallet) {
+		return sdkerrors.ErrInvalidRequest.Wrapf("%s is not an account that can sign", wallet)
+	}
+
+	return k.freeze(ctx, wallet)
+}
+
+// FreezeWallets freezes each wallet for upgrade handlers. A wallet already
+// frozen is skipped, so later upgrades may list it again. Listed wallets may
+// never have signed, so they need no account that can sign.
+func (k *keeper) FreezeWallets(ctx sdk.Context, wallets []sdk.AccAddress) error {
 	for _, wallet := range wallets {
 		if err := sdk.VerifyAddressFormat(wallet); err != nil {
-			return errorsmod.Wrap(err, "pending wallet")
+			return errorsmod.Wrap(err, "frozen wallet")
 		}
 
-		pending, err := k.pendingWallets.Has(ctx, wallet)
+		frozen, err := k.frozenWallets.Has(ctx, wallet)
 		if err != nil {
 			return err
 		}
 
-		if pending {
+		if frozen {
 			continue
 		}
 
-		if err := k.pendingWallets.Set(ctx, wallet); err != nil {
-			return err
-		}
-
-		if err := ctx.EventManager().EmitTypedEvent(&types.EventPendingWalletAdded{Wallet: wallet.String()}); err != nil {
-			return err
-		}
-
-		if err := k.resetWithdrawAddress(ctx, wallet); err != nil {
+		if err := k.freeze(ctx, wallet); err != nil {
 			return err
 		}
 	}
@@ -53,49 +69,38 @@ func (k *keeper) AddPendingWallets(ctx sdk.Context, wallets []sdk.AccAddress) er
 	return nil
 }
 
-// hasFunds reports whether wallet still has anything that keeps it tracked:
-// coins of any denom, a delegation, an unbonding entry, or a validator it
-// operates, which keeps earning commission.
-func (k *keeper) hasFunds(ctx context.Context, wallet sdk.AccAddress) (bool, error) {
-	// Bank stores no zero balances, so the first coin settles it; reading
-	// every denom would cost more for wallets holding many.
-	holdsCoins := false
-	k.bank.IterateAccountBalances(ctx, wallet, func(coin sdk.Coin) bool {
-		holdsCoins = !coin.IsZero()
-		return holdsCoins
-	})
-
-	if holdsCoins {
-		return true, nil
+// canSign reports whether wallet's account can sign a transaction: it exists,
+// is not a module account, and has a public key. The ante handler sets a
+// signer's public key before its messages run.
+func (k *keeper) canSign(ctx context.Context, wallet sdk.AccAddress) bool {
+	acc := k.accounts.GetAccount(ctx, wallet)
+	if acc == nil {
+		return false
 	}
 
-	delegations, err := k.staking.GetDelegatorDelegations(ctx, wallet, 1)
-	if err != nil {
-		return false, err
+	if _, ok := acc.(sdk.ModuleAccountI); ok {
+		return false
 	}
 
-	if len(delegations) > 0 {
-		return true, nil
-	}
-
-	unbonding, err := k.staking.GetUnbondingDelegations(ctx, wallet, 1)
-	if err != nil {
-		return false, err
-	}
-
-	if len(unbonding) > 0 {
-		return true, nil
-	}
-
-	_, err = k.staking.GetValidator(ctx, sdk.ValAddress(wallet))
-	if errors.Is(err, stakingtypes.ErrNoValidatorFound) {
-		return false, nil
-	}
-
-	return err == nil, err
+	return acc.GetPubKey() != nil
 }
 
-// resetWithdrawAddress clears a pending wallet's custom withdraw address, so
+// freeze holds the future staking and distribution payouts of wallet. A
+// custom withdraw address is cleared, so rewards are paid to the wallet itself
+// and redirected to hold.
+func (k *keeper) freeze(ctx sdk.Context, wallet sdk.AccAddress) error {
+	if err := k.frozenWallets.Set(ctx, wallet); err != nil {
+		return err
+	}
+
+	if err := ctx.EventManager().EmitTypedEvent(&types.EventPendingWalletAdded{Wallet: wallet.String()}); err != nil {
+		return err
+	}
+
+	return k.resetWithdrawAddress(ctx, wallet)
+}
+
+// resetWithdrawAddress clears a frozen wallet's custom withdraw address, so
 // distribution pays its rewards and commission to the wallet itself, where the
 // send restriction redirects them to hold.
 func (k *keeper) resetWithdrawAddress(ctx sdk.Context, wallet sdk.AccAddress) error {

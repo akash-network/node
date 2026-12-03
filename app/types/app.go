@@ -512,13 +512,14 @@ func (app *App) InitNormalKeepers(
 		app.Keepers.Cosmos.Acct,
 		app.Keepers.Cosmos.Bank,
 		app.Keepers.Cosmos.Distr,
-		app.Keepers.Cosmos.Staking,
 		authority.String(),
 	)
 
-	// Redirect distribution payouts to pending wallets into the hold module
-	// account. The bank keepers given to staking and distribution share this
-	// restriction chain.
+	// Keep transfers out of frozen wallets: distribution payouts to them are
+	// redirected into the hold module account, other module payouts (except
+	// IBC transfer's) are delivered, and any other transfer is rejected. The
+	// bank keepers given to staking and distribution share this restriction
+	// chain.
 	app.Keepers.Cosmos.Bank.AppendSendRestriction(app.Keepers.Akash.Hold.SendRestriction)
 
 	app.Keepers.Akash.Wasm = wkeeper.NewKeeper(

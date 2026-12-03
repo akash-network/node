@@ -54,6 +54,15 @@
                     "amount": "1000000000000000"
                 }
             ]
+        },
+        {
+            "address": "akash1lrnw4zp0etztt3yjvfpct3vmz0tztr9lgz4zwf",
+            "balances": [
+                {
+                    "denom": "uact",
+                    "amount": "10000000"
+                }
+            ]
         }
     ],
     "validators": [

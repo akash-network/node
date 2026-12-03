@@ -8,8 +8,8 @@ import (
 	types "pkg.akt.dev/go/node/hold/v1"
 )
 
-// InitGenesis stores the params, pending wallets and held balances, and
-// creates the hold module account.
+// InitGenesis stores the params, the frozen wallets (listed as
+// pending_wallets) and the held balances, and creates the hold module account.
 func (k *keeper) InitGenesis(ctx sdk.Context, data *types.GenesisState) error {
 	if err := data.Validate(); err != nil {
 		return err
@@ -25,7 +25,7 @@ func (k *keeper) InitGenesis(ctx sdk.Context, data *types.GenesisState) error {
 			return err
 		}
 
-		if err := k.pendingWallets.Set(ctx, addr); err != nil {
+		if err := k.frozenWallets.Set(ctx, addr); err != nil {
 			return err
 		}
 
@@ -67,8 +67,8 @@ func (k *keeper) InitGenesis(ctx sdk.Context, data *types.GenesisState) error {
 	return nil
 }
 
-// ExportGenesis returns the params, pending wallets and held balances in key
-// order.
+// ExportGenesis returns the params, the frozen wallets (as pending_wallets)
+// and the held balances in key order.
 func (k *keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 	params, err := k.GetParams(ctx)
 	if err != nil {
@@ -81,7 +81,7 @@ func (k *keeper) ExportGenesis(ctx sdk.Context) (*types.GenesisState, error) {
 		Balances:       []types.Balance{},
 	}
 
-	err = k.pendingWallets.Walk(ctx, nil, func(wallet sdk.AccAddress) (bool, error) {
+	err = k.frozenWallets.Walk(ctx, nil, func(wallet sdk.AccAddress) (bool, error) {
 		g.PendingWallets = append(g.PendingWallets, wallet.String())
 		return false, nil
 	})

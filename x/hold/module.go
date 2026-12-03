@@ -67,7 +67,10 @@ func (AppModuleBasic) DefaultGenesis(cdc codec.JSONCodec) json.RawMessage {
 	return cdc.MustMarshalJSON(DefaultGenesisState())
 }
 
-// ValidateGenesis validation check of the Genesis
+// ValidateGenesis validation check of the Genesis. If cdc exposes the app's
+// interface registry, every allowed message must also be a registered sdk.Msg,
+// as InitGenesis requires. The app builds AppModuleBasic without a codec, so
+// only cdc can provide the registry.
 func (AppModuleBasic) ValidateGenesis(cdc codec.JSONCodec, _ client.TxEncodingConfig, bz json.RawMessage) error {
 	if bz == nil {
 		return nil
@@ -80,7 +83,17 @@ func (AppModuleBasic) ValidateGenesis(cdc codec.JSONCodec, _ client.TxEncodingCo
 		return fmt.Errorf("failed to unmarshal %s genesis state: %v", types.ModuleName, err)
 	}
 
-	return ValidateGenesis(&data)
+	if err := ValidateGenesis(&data); err != nil {
+		return err
+	}
+
+	if r, ok := cdc.(interface {
+		InterfaceRegistry() cdctypes.InterfaceRegistry
+	}); ok {
+		return keeper.ValidateAllowedMsgs(r.InterfaceRegistry(), data.Params)
+	}
+
+	return nil
 }
 
 // RegisterGRPCGatewayRoutes registers the gRPC Gateway routes for the hold module.
@@ -131,7 +144,7 @@ func (am AppModule) RegisterServices(cfg module.Configurator) {
 	types.RegisterQueryServer(cfg.QueryServer(), querier)
 }
 
-// EndBlock moves the completed unbondings of pending wallets into the hold
+// EndBlock moves the completed unbondings of frozen wallets into the hold
 // module account. It returns no validator updates.
 func (am AppModule) EndBlock(ctx context.Context) error {
 	return am.keeper.EndBlocker(ctx)

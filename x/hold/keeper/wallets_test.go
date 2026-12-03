@@ -3,7 +3,11 @@ package keeper
 import (
 	"testing"
 
+	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	"github.com/cosmos/gogoproto/proto"
 	"github.com/stretchr/testify/require"
 
@@ -11,22 +15,56 @@ import (
 	"pkg.akt.dev/go/sdkutil"
 )
 
-func TestAddPendingWallets(t *testing.T) {
+func TestFreezeWallet(t *testing.T) {
+	env := newTestEnv(t)
+	key := secp256k1.GenPrivKeyFromSecret([]byte("hold frozen wallet"))
+	a, x := sdk.AccAddress(key.PubKey().Address()), testAddr(9)
+	env.accounts.set(authtypes.NewBaseAccount(a, key.PubKey(), 0, 0))
+	env.distr.withdraw[a.String()] = x
+
+	require.NoError(t, env.k.FreezeWallet(env.ctx, a))
+
+	requireFrozen(t, env, a, true)
+	require.NotContains(t, env.distr.withdraw, a.String())
+	require.Equal(t, []proto.Message{
+		&types.EventPendingWalletAdded{Wallet: a.String()},
+		&types.EventWithdrawAddressReset{Wallet: a.String(), Previous: x.String()},
+	}, typedEvents(t, env.ctx))
+
+	ctx := env.ctx.WithEventManager(sdk.NewEventManager())
+	require.ErrorIs(t, env.k.FreezeWallet(ctx, a), types.ErrFrozenWallet)
+	require.Empty(t, typedEvents(t, ctx))
+
+	require.ErrorIs(t, env.k.FreezeWallet(ctx, nil), sdkerrors.ErrUnknownAddress)
+
+	// Only an account that can sign is frozen. A passed proposal naming gov
+	// must fail, or every later deposit to gov would be a rejected transfer.
+	// A module account is rejected even if it holds a public key.
+	missing, noKey := testAddr(2), testAddr(3)
+	gov := authtypes.NewEmptyModuleAccount(govtypes.ModuleName)
+	keyed := authtypes.NewModuleAccount(authtypes.NewBaseAccount(testAddr(4), secp256k1.GenPrivKey().PubKey(), 0, 0), "keyed")
+	env.accounts.set(authtypes.NewBaseAccountWithAddress(noKey))
+	env.accounts.set(gov)
+	env.accounts.set(keyed)
+
+	for _, wallet := range []sdk.AccAddress{missing, noKey, gov.GetAddress(), keyed.GetAddress()} {
+		require.ErrorIs(t, env.k.FreezeWallet(ctx, wallet), sdkerrors.ErrInvalidRequest, wallet.String())
+		requireFrozen(t, env, wallet, false)
+	}
+
+	require.Empty(t, typedEvents(t, ctx))
+}
+
+func TestFreezeWallets(t *testing.T) {
 	env := newTestEnv(t)
 	a, b, c, x := testAddr(1), testAddr(2), testAddr(3), testAddr(9)
 	env.distr.withdraw[a.String()] = x
 
-	require.NoError(t, env.k.AddPendingWallets(env.ctx, []sdk.AccAddress{a, b}))
+	require.NoError(t, env.k.FreezeWallets(env.ctx, []sdk.AccAddress{a, b}))
 
-	for _, wallet := range []sdk.AccAddress{a, b} {
-		pending, err := env.k.IsPending(env.ctx, wallet)
-		require.NoError(t, err)
-		require.True(t, pending, wallet.String())
-	}
-
-	pending, err := env.k.IsPending(env.ctx, c)
-	require.NoError(t, err)
-	require.False(t, pending)
+	requireFrozen(t, env, a, true)
+	requireFrozen(t, env, b, true)
+	requireFrozen(t, env, c, false)
 
 	require.NotContains(t, env.distr.withdraw, a.String())
 	require.Equal(t, []proto.Message{
@@ -37,10 +75,16 @@ func TestAddPendingWallets(t *testing.T) {
 
 	// A later upgrade may list a wallet again; that is a no-op.
 	ctx := env.ctx.WithEventManager(sdk.NewEventManager())
-	require.NoError(t, env.k.AddPendingWallets(ctx, []sdk.AccAddress{a}))
+	require.NoError(t, env.k.FreezeWallets(ctx, []sdk.AccAddress{a}))
 	require.Empty(t, typedEvents(t, ctx))
 
-	require.Error(t, env.k.AddPendingWallets(ctx, []sdk.AccAddress{nil}))
+	// Listed wallets may never have signed, so one with no account at all is
+	// frozen too.
+	d := testAddr(4)
+	require.NoError(t, env.k.FreezeWallets(ctx, []sdk.AccAddress{d}))
+	requireFrozen(t, env, d, true)
+
+	require.ErrorIs(t, env.k.FreezeWallets(ctx, []sdk.AccAddress{nil}), sdkerrors.ErrUnknownAddress)
 }
 
 func TestRecordHeldAccumulates(t *testing.T) {

@@ -304,7 +304,7 @@ func (s *unbondingSuite) undelegate(del sdk.AccAddress, val sdk.ValAddress, uakt
 func (s *unbondingSuite) list(wallets ...sdk.AccAddress) {
 	s.t.Helper()
 
-	require.NoError(s.t, s.a.Keepers.Akash.Hold.AddPendingWallets(s.ctx, wallets))
+	require.NoError(s.t, s.a.Keepers.Akash.Hold.FreezeWallets(s.ctx, wallets))
 }
 
 // endBlock runs the next block at time at with no BeginBlock and no
@@ -399,15 +399,15 @@ func (s *unbondingSuite) held(wallet sdk.AccAddress) sdk.Coins {
 func (s *unbondingSuite) pending(wallet sdk.AccAddress) bool {
 	s.t.Helper()
 
-	pending, err := s.a.Keepers.Akash.Hold.IsPending(s.ctx, wallet)
+	frozen, err := s.a.Keepers.Akash.Hold.IsFrozen(s.ctx, wallet)
 	require.NoError(s.t, err)
 
-	return pending
+	return frozen
 }
 
 // stake is what a wallet has left in staking: its delegations and the uakt
 // they are worth, its unbonding delegations and the uakt in them, and whether
-// it operates a validator. Hold checks the records, whatever they are worth.
+// it operates a validator.
 type stake struct {
 	delegations int
 	delegated   int64
@@ -470,7 +470,7 @@ func TestUnbondingOfPendingWalletIsHeld(t *testing.T) {
 	require.Equal(t, bBefore+300_000, s.balance(b))
 	require.Equal(t, int64(400_000), s.balance(holdkeeper.Address()))
 	require.Equal(t, coins(400_000), s.held(w))
-	require.True(t, s.pending(w), "600_000 is still delegated")
+	require.True(t, s.pending(w))
 }
 
 // An unbonding that has not matured pays nothing, so nothing is held.
@@ -497,8 +497,8 @@ func TestUnbondingIsNotSweptBeforeMaturity(t *testing.T) {
 }
 
 // Unbondings from several validators maturing in one block are all held. The
-// wallet, then left with no coins and no stake, is no longer tracked and keeps
-// its held balance.
+// wallet, then left with no coins and no stake, stays frozen and keeps its
+// held balance.
 func TestUnbondingsFromSeveralValidatorsInOneBlock(t *testing.T) {
 	s := newUnbondingSuite(t)
 	v1 := s.validator()
@@ -528,12 +528,11 @@ func TestUnbondingsFromSeveralValidatorsInOneBlock(t *testing.T) {
 	require.Equal(t, coins(1_000_000), s.held(w))
 	require.Equal(t, int64(1_000_000), s.balance(holdkeeper.Address()))
 	require.Zero(t, s.balance(w))
-	require.False(t, s.pending(w), "no coins and no stake are left")
+	require.True(t, s.pending(w), "a drained wallet stays frozen")
 }
 
 // Pending wallets whose unbondings complete in the same block are each held
-// their own payout and each untracked or kept on its own: the one left with
-// nothing is untracked, the other stays tracked.
+// their own payout. Both stay frozen, the one left with nothing too.
 func TestUnbondingsOfSeveralPendingWalletsInOneBlock(t *testing.T) {
 	s := newUnbondingSuite(t)
 	w1, w2 := s.actor(1, 10_000_000), s.actor(2, 1_000_000)
@@ -558,8 +557,8 @@ func TestUnbondingsOfSeveralPendingWalletsInOneBlock(t *testing.T) {
 	require.Equal(t, w1Before, s.balance(w1))
 	require.True(t, s.allCoins(w2).IsZero())
 	require.Equal(t, stake{}, s.stake(w2))
-	require.True(t, s.pending(w1), "600_000 is still delegated")
-	require.False(t, s.pending(w2), "no coins and no stake are left")
+	require.True(t, s.pending(w1))
+	require.True(t, s.pending(w2), "a drained wallet stays frozen")
 }
 
 // Unbondings from one validator started in different blocks are separate
@@ -638,8 +637,7 @@ func TestSlashedUnbondingIsHeldAtItsReducedAmount(t *testing.T) {
 }
 
 // A fully slashed unbonding still completes, with nothing to pay, so nothing
-// is held. The wallet, then left with no coins and no stake, is no longer
-// tracked.
+// is held. The wallet, then left with no coins and no stake, stays frozen.
 func TestFullySlashedUnbondingHoldsNothing(t *testing.T) {
 	s := newUnbondingSuite(t)
 	w, b := s.actor(1, 10_000_000), s.actor(2, 1_000)
@@ -665,11 +663,11 @@ func TestFullySlashedUnbondingHoldsNothing(t *testing.T) {
 	require.ErrorIs(t, err, stakingtypes.ErrNoUnbondingDelegation, "staking completes the entry")
 	require.True(t, s.held(w).IsZero())
 	require.Zero(t, s.balance(holdkeeper.Address()))
-	require.False(t, s.pending(w), "no coins and no stake are left")
+	require.True(t, s.pending(w), "a drained wallet stays frozen")
 }
 
 // A cancelled unbonding pays nothing: nothing is held, the delegation is back
-// and the wallet stays tracked. Another delegator's unbonding, maturing in the
+// and the wallet stays frozen. Another delegator's unbonding, maturing in the
 // same block, is paid, which shows the block did complete unbondings.
 func TestCancelledUnbondingPaysNothing(t *testing.T) {
 	s := newUnbondingSuite(t)
@@ -746,43 +744,29 @@ func TestCompletedRedelegationPaysNothing(t *testing.T) {
 	require.True(t, s.pending(w))
 }
 
-// A wallet whose last unbonding is swept stays tracked while it has a
-// delegation or coins of any denom left.
-func TestSweptWalletWithAnythingLeftStaysTracked(t *testing.T) {
+// A sweep moves only what the unbonding paid: coins of other denoms stay in
+// the wallet, and the wallet stays frozen.
+func TestSweepLeavesOtherDenomsInWallet(t *testing.T) {
+	s := newUnbondingSuite(t)
 	uact := sdk.NewInt64Coin(sdkutil.DenomUact, 1)
-	cases := []struct {
-		name   string
-		funds  sdk.Coins // all the wallet holds before it delegates 1_000_000uakt
-		unbond int64     // what it unbonds of that delegation
-		left   sdk.Coins // the coins it holds once that is swept
-		stake  stake     // and its stake left then
-	}{
-		{name: "delegation", funds: coins(1_000_000), unbond: 400_000, stake: stake{delegations: 1, delegated: 600_000}},
-		{name: "bond denom", funds: coins(1_000_001), unbond: 1_000_000, left: coins(1)},
-		{name: "other denom", funds: coins(1_000_000).Add(uact), unbond: 1_000_000, left: sdk.NewCoins(uact)},
-	}
+	w := s.actorHolding(1, coins(1_000_000).Add(uact))
+	val := s.validator()
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newUnbondingSuite(t)
-			w := s.actorHolding(1, tc.funds)
-			val := s.validator()
+	s.delegate(w, val, 1_000_000)
+	s.list(w)
+	completion := s.undelegate(w, val, 1_000_000)
 
-			s.delegate(w, val, 1_000_000)
-			s.list(w)
-			s.endBlock(s.undelegate(w, val, tc.unbond))
-
-			require.Equal(t, coins(tc.unbond), s.held(w))
-			require.Equal(t, tc.left.String(), s.allCoins(w).String())
-			require.Equal(t, tc.stake, s.stake(w))
-			require.True(t, s.pending(w))
-		})
-	}
+	require.Equal(t, []proto.Message{fundsHeld(w, 1_000_000)}, s.endBlock(completion))
+	require.Equal(t, coins(1_000_000), s.held(w))
+	require.Equal(t, int64(1_000_000), s.balance(holdkeeper.Address()))
+	require.Equal(t, sdk.NewCoins(uact).String(), s.allCoins(w).String())
+	require.True(t, s.pending(w))
 }
 
-// A wallet whose unbondings mature at different times stays tracked, with no
-// coins and no delegation left, until the last of them is swept.
-func TestWalletStaysTrackedUntilItsLastUnbonding(t *testing.T) {
+// A wallet's unbondings maturing at different times are each held as they
+// mature. The wallet, left with no coins and no stake once the last is swept,
+// stays frozen.
+func TestWalletStaysFrozenAfterItsLastUnbonding(t *testing.T) {
 	s := newUnbondingSuite(t)
 	w := s.actor(1, 1_000_000)
 	val := s.validator()
@@ -799,47 +783,34 @@ func TestWalletStaysTrackedUntilItsLastUnbonding(t *testing.T) {
 		Source: htypes.SourceUnbonding,
 	}}, s.endBlock(first))
 	require.True(t, s.allCoins(w).IsZero())
-	require.Equal(t, stake{unbondings: 1, unbonding: 600_000}, s.stake(w))
-	require.True(t, s.pending(w), "its last unbonding is still in flight")
+	require.True(t, s.pending(w))
 
 	s.endBlock(last)
 	require.Equal(t, coins(1_000_000), s.held(w))
 	require.True(t, s.allCoins(w).IsZero())
 	require.Equal(t, stake{}, s.stake(w))
-	require.False(t, s.pending(w), "no coins and no stake are left")
+	require.True(t, s.pending(w), "a drained wallet stays frozen")
 }
 
-// A pending wallet operating a validator stays tracked once its last unbonding
-// is swept, with no coins and no stake left, while its validator exists. Its
-// own undelegation jails the validator, which then unbonds alongside it; with
-// no stake left, staking would remove the validator before paying the
-// operator out, so another delegator's stake keeps it.
-func TestOperatorStaysTrackedWhileItsValidatorExists(t *testing.T) {
+// A validator operator's unbonding of its own stake is held like any
+// delegator's, and the operator stays frozen while its validator exists.
+func TestOperatorsOwnUnbondingIsHeld(t *testing.T) {
 	s := newUnbondingSuite(t)
 	val := s.newValidator()
 	s.endBlock(s.ctx.BlockTime())
 
-	op, b := sdk.AccAddress(val), s.actor(2, 10_000_000)
-	s.delegate(b, val, 1_000_000)
+	op := sdk.AccAddress(val)
 	s.list(op)
-	completion := s.undelegate(op, val, 1_000_000)
-	require.NoError(t, s.a.Keepers.Cosmos.Bank.SendCoins(s.ctx, op, b, s.allCoins(op)))
+	completion := s.undelegate(op, val, 400_000)
 
-	// The undelegation's block: staking starts unbonding the jailed validator.
-	s.endBlock(s.ctx.BlockTime())
+	opBefore := s.balance(op)
+	require.Equal(t, []proto.Message{fundsHeld(op, 400_000)}, s.endBlock(completion))
+	require.Equal(t, coins(400_000), s.held(op))
+	require.Equal(t, int64(400_000), s.balance(holdkeeper.Address()))
+	require.Equal(t, opBefore, s.balance(op))
 
-	require.Equal(t, []proto.Message{&htypes.EventFundsHeld{
-		Wallet: op.String(),
-		Amount: coins(1_000_000),
-		Source: htypes.SourceUnbonding,
-	}}, s.endBlock(completion))
-	require.True(t, s.allCoins(op).IsZero())
-	require.Equal(t, stake{validator: true}, s.stake(op), "b's stake keeps the validator")
-
-	validator, err := s.a.Keepers.Cosmos.Staking.GetValidator(s.ctx, val)
-	require.NoError(t, err)
-	require.True(t, validator.Jailed, "its operator's undelegation jailed it")
-	require.True(t, validator.IsUnbonded(), "it finished unbonding in the payout's block")
+	_, err := s.a.Keepers.Cosmos.Staking.GetValidator(s.ctx, val)
+	require.NoError(t, err, "its validator still exists")
 	require.True(t, s.pending(op))
 }
 
@@ -847,7 +818,7 @@ func TestOperatorStaysTrackedWhileItsValidatorExists(t *testing.T) {
 // double sign pays what the delegation is worth after the validator's slash,
 // and hold holds all of it, whether the wallet undelegates in the block that
 // punishes the validator, where it is still bonded, while it unbonds, or once
-// it has unbonded. The wallet, then left with nothing, is no longer tracked.
+// it has unbonded. The wallet, then left with nothing, stays frozen.
 func TestUndelegationFromPunishedValidatorIsHeld(t *testing.T) {
 	cases := []struct {
 		name string
@@ -903,7 +874,7 @@ func TestUndelegationFromPunishedValidatorIsHeld(t *testing.T) {
 			require.Equal(t, tc.left, s.balance(holdkeeper.Address()))
 			require.True(t, s.allCoins(w).IsZero())
 			require.Equal(t, stake{}, s.stake(w))
-			require.False(t, s.pending(w), "no coins and no stake are left")
+			require.True(t, s.pending(w), "a drained wallet stays frozen")
 		})
 	}
 }
@@ -953,7 +924,7 @@ func TestUnbondingInFlightWhenItsValidatorIsPunished(t *testing.T) {
 			require.Equal(t, coins(300_000+tc.later), s.held(w))
 			require.Equal(t, 300_000+tc.later, s.balance(holdkeeper.Address()))
 			require.Equal(t, wBefore, s.balance(w))
-			require.True(t, s.pending(w), "its slashed delegation is left")
+			require.True(t, s.pending(w))
 		})
 	}
 }
