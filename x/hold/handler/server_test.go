@@ -65,18 +65,18 @@ func TestFreezeAddress(t *testing.T) {
 
 	w := signer(t, a, ctx, "hold freeze wallet")
 
-	res, err := server.FreezeAddress(ctx, &types.MsgFreeze{Address: w.String()})
+	res, err := server.Freeze(ctx, &types.MsgFreeze{Address: w.String()})
 	require.NoError(t, err)
 	require.NotNil(t, res)
 	require.True(t, frozen(w))
 
 	// The wallet is the decoded address, so either bech32 spelling names it.
 	for _, address := range []string{w.String(), strings.ToUpper(w.String())} {
-		_, err = server.FreezeAddress(ctx, &types.MsgFreeze{Address: address})
+		_, err = server.Freeze(ctx, &types.MsgFreeze{Address: address})
 		require.ErrorIs(t, err, types.ErrFrozenWallet, address)
 	}
 
-	_, err = server.FreezeAddress(ctx, &types.MsgFreeze{Address: "akash1bad"})
+	_, err = server.Freeze(ctx, &types.MsgFreeze{Address: "akash1bad"})
 	require.ErrorIs(t, err, sdkerrors.ErrInvalidAddress)
 
 	// A passed proposal naming gov fails instead of freezing it.
@@ -84,7 +84,7 @@ func TestFreezeAddress(t *testing.T) {
 	_, ok := a.Keepers.Cosmos.Acct.GetAccount(ctx, gov).(sdk.ModuleAccountI)
 	require.True(t, ok, "gov holds a module account")
 
-	_, err = server.FreezeAddress(ctx, &types.MsgFreeze{Address: gov.String()})
+	_, err = server.Freeze(ctx, &types.MsgFreeze{Address: gov.String()})
 	require.ErrorIs(t, err, sdkerrors.ErrInvalidRequest)
 	require.False(t, frozen(gov))
 }

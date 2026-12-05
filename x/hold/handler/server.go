@@ -26,10 +26,10 @@ func NewMsgServerImpl(k keeper.Keeper) types.MsgServer {
 	}
 }
 
-// FreezeAddress freezes the wallet msg names. The SDK takes the signer from
+// Freeze freezes the wallet msg names. The SDK takes the signer from
 // its address, so only the wallet's key, or a grantee it authorized through
 // authz, can freeze it.
-func (ms msgServer) FreezeAddress(ctx context.Context, msg *types.MsgFreeze) (*types.MsgFreezeResponse, error) {
+func (ms msgServer) Freeze(ctx context.Context, msg *types.MsgFreeze) (*types.MsgFreezeResponse, error) {
 	wallet, err := sdk.AccAddressFromBech32(msg.Address)
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidAddress.Wrapf("address: %s", err)
