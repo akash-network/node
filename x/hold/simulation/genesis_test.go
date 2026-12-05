@@ -92,7 +92,7 @@ func balanceOf(bank banktypes.GenesisState, address string) sdk.Coins {
 
 // Pending wallets and held balances belong to fresh addresses, never
 // simulation accounts. Some balances belong to wallets no longer pending, as
-// after hold stops tracking a drained wallet. Each balance is in the bond
+// after v2.3.0 stopped tracking a drained wallet. Each balance is in the bond
 // denom and is backed by coins in the hold module account, with bank's supply
 // raised by the same amount.
 func TestRandomizedGenState(t *testing.T) {

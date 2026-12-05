@@ -41,7 +41,7 @@ func (q Querier) PendingWallets(ctx context.Context, req *types.QueryPendingWall
 		return nil, status.Errorf(codes.InvalidArgument, "empty request")
 	}
 
-	wallets, page, err := query.CollectionPaginate(ctx, q.k.pendingWallets, req.Pagination,
+	wallets, page, err := query.CollectionPaginate(ctx, q.k.frozenWallets, req.Pagination,
 		func(wallet sdk.AccAddress, _ collections.NoValue) (string, error) {
 			return wallet.String(), nil
 		})
@@ -69,7 +69,7 @@ func (q Querier) Balance(ctx context.Context, req *types.QueryBalanceRequest) (*
 		return nil, err
 	}
 
-	pending, err := q.k.IsPending(ctx, wallet)
+	pending, err := q.k.IsFrozen(ctx, wallet)
 	if err != nil {
 		return nil, err
 	}

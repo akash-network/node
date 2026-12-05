@@ -35,7 +35,7 @@ func endBlockCtx(env *testEnv, events ...sdk.Event) sdk.Context {
 
 func TestEndBlockerSweepsPendingUnbonding(t *testing.T) {
 	w := testAddr(1)
-	env := pendingEnv(t, w)
+	env := frozenEnv(t, w)
 	env.bank.setBalance(env.ctx, w, uakt(100))
 	ctx := endBlockCtx(env,
 		sdk.NewEvent("transfer", sdk.NewAttribute("recipient", w.String()), sdk.NewAttribute("amount", "40uakt")),
@@ -55,9 +55,32 @@ func TestEndBlockerSweepsPendingUnbonding(t *testing.T) {
 	}, typedEvents(t, ctx))
 }
 
+// A sweep moves only the coins the unbonding paid: coins of other denoms stay
+// in the wallet, and the wallet stays frozen.
+func TestEndBlockerSweepLeavesOtherDenoms(t *testing.T) {
+	w := testAddr(1)
+	uact := sdk.NewCoins(sdk.NewInt64Coin(sdkutil.DenomUact, 1))
+	env := frozenEnv(t, w)
+	env.bank.setBalance(env.ctx, w, uakt(40).Add(uact...))
+	ctx := endBlockCtx(env, unbonding(w.String(), "40uakt"))
+
+	require.NoError(t, env.k.EndBlocker(ctx))
+
+	require.Equal(t, uact, env.bank.balance(ctx, w))
+	require.Equal(t, uakt(40), env.bank.balance(ctx, holdAddress))
+
+	held, err := env.k.GetBalance(ctx, w)
+	require.NoError(t, err)
+	require.Equal(t, uakt(40), held)
+	require.Equal(t, []proto.Message{
+		&types.EventFundsHeld{Wallet: w.String(), Amount: uakt(40), Source: types.SourceUnbonding},
+	}, typedEvents(t, ctx))
+	requireFrozen(t, env, w, true)
+}
+
 func TestEndBlockerSweepsEachEvent(t *testing.T) {
 	w, w2 := testAddr(1), testAddr(2)
-	env := pendingEnv(t, w, w2)
+	env := frozenEnv(t, w, w2)
 	env.bank.setBalance(env.ctx, w, uakt(100))
 	env.bank.setBalance(env.ctx, w2, uakt(100))
 	ctx := endBlockCtx(env,
@@ -81,7 +104,7 @@ func TestEndBlockerSweepsEachEvent(t *testing.T) {
 
 func TestEndBlockerSkips(t *testing.T) {
 	w, n := testAddr(1), testAddr(2)
-	env := pendingEnv(t, w)
+	env := frozenEnv(t, w)
 	env.bank.setBalance(env.ctx, w, uakt(100))
 	env.bank.setBalance(env.ctx, n, uakt(100))
 	ctx := endBlockCtx(env,
@@ -116,7 +139,7 @@ func TestEndBlockerFailureIsContained(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := testAddr(1)
-			env := pendingEnv(t, w)
+			env := frozenEnv(t, w)
 			env.bank.setBalance(env.ctx, w, uakt(100))
 			tc.setup(env)
 			ctx := endBlockCtx(env, unbonding(w.String(), tc.amount))
@@ -144,7 +167,7 @@ func TestEndBlockerFailureIsContained(t *testing.T) {
 // lookup, must be contained like one inside it, and later events still run.
 func TestEndBlockerContainsLookupPanic(t *testing.T) {
 	w, w2 := testAddr(1), testAddr(2)
-	env := pendingEnv(t, w, w2)
+	env := frozenEnv(t, w, w2)
 	env.bank.setBalance(env.ctx, w, uakt(100))
 	ctx := endBlockCtx(env, unbonding(w.String(), "40uakt"), unbonding(w2.String(), "5uakt")).
 		WithGasMeter(storetypes.NewGasMeter(0))
@@ -165,28 +188,27 @@ func TestEndBlockerContainsLookupPanic(t *testing.T) {
 	}
 }
 
-func requirePending(t *testing.T, env *testEnv, wallet sdk.AccAddress, want bool) {
+func requireFrozen(t *testing.T, env *testEnv, wallet sdk.AccAddress, want bool) {
 	t.Helper()
 
-	pending, err := env.k.IsPending(env.ctx, wallet)
+	frozen, err := env.k.IsFrozen(env.ctx, wallet)
 	require.NoError(t, err)
-	require.Equal(t, want, pending)
+	require.Equal(t, want, frozen, wallet.String())
 }
 
-// drainedEnv returns a pending wallet whose staking records are all gone, as
-// after staking has paid out its last unbonding, holding balance.
+// drainedEnv returns a frozen wallet holding only balance, as after staking
+// has paid out its last unbonding.
 func drainedEnv(t *testing.T, balance sdk.Coins) (*testEnv, sdk.AccAddress) {
 	t.Helper()
 
 	w := testAddr(1)
-	env := pendingEnv(t, w)
-	delete(env.staking.delegations, w.String())
+	env := frozenEnv(t, w)
 	env.bank.setBalance(env.ctx, w, balance)
 
 	return env, w
 }
 
-func TestEndBlockerUntracksDrainedWallet(t *testing.T) {
+func TestEndBlockerKeepsDrainedWalletFrozen(t *testing.T) {
 	env, w := drainedEnv(t, uakt(40))
 	ctx := endBlockCtx(env, unbonding(w.String(), "40uakt"))
 
@@ -194,81 +216,12 @@ func TestEndBlockerUntracksDrainedWallet(t *testing.T) {
 
 	require.True(t, env.bank.balance(ctx, w).IsZero())
 	require.Equal(t, uakt(40), env.bank.balance(ctx, holdAddress))
-	requirePending(t, env, w, false)
+	requireFrozen(t, env, w, true)
 
 	// The held balance stays recorded for the claim.
 	held, err := env.k.GetBalance(ctx, w)
 	require.NoError(t, err)
 	require.Equal(t, uakt(40), held)
-}
-
-func TestEndBlockerKeepsWalletWithStakeLeft(t *testing.T) {
-	cases := []struct {
-		name string
-		left func(*fakeStaking, string)
-	}{
-		{name: "delegation", left: func(s *fakeStaking, w string) { s.delegations[w] = true }},
-		{name: "unbonding", left: func(s *fakeStaking, w string) { s.unbonding[w] = true }},
-		{name: "validator", left: func(s *fakeStaking, w string) { s.validators[w] = true }},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			env, w := drainedEnv(t, uakt(40))
-			tc.left(env.staking, w.String())
-			ctx := endBlockCtx(env, unbonding(w.String(), "40uakt"))
-
-			require.NoError(t, env.k.EndBlocker(ctx))
-
-			require.Equal(t, uakt(40), env.bank.balance(ctx, holdAddress))
-			requirePending(t, env, w, true)
-		})
-	}
-}
-
-// A wallet still holding coins of any denom after its last unbonding is swept
-// stays tracked.
-func TestEndBlockerKeepsWalletHoldingCoins(t *testing.T) {
-	uact := sdk.NewCoins(sdk.NewInt64Coin(sdkutil.DenomUact, 1))
-	cases := []struct {
-		name    string
-		balance sdk.Coins
-		left    sdk.Coins
-	}{
-		{name: "bond denom", balance: uakt(41), left: uakt(1)},
-		{name: "other denom", balance: uakt(40).Add(uact...), left: uact},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			env, w := drainedEnv(t, tc.balance)
-			ctx := endBlockCtx(env, unbonding(w.String(), "40uakt"))
-
-			require.NoError(t, env.k.EndBlocker(ctx))
-
-			require.Equal(t, tc.left, env.bank.balance(ctx, w))
-			require.Equal(t, uakt(40), env.bank.balance(ctx, holdAddress))
-			requirePending(t, env, w, true)
-		})
-	}
-}
-
-// The coin check stops at the wallet's first coin instead of reading every
-// denom the wallet holds.
-func TestEndBlockerStopsAtFirstCoin(t *testing.T) {
-	others := sdk.NewCoins(
-		sdk.NewInt64Coin("adenom", 1),
-		sdk.NewInt64Coin("bdenom", 1),
-		sdk.NewInt64Coin("cdenom", 1),
-	)
-	env, w := drainedEnv(t, uakt(40).Add(others...))
-	ctx := endBlockCtx(env, unbonding(w.String(), "40uakt"))
-	env.bank.coinsRead = 0
-
-	require.NoError(t, env.k.EndBlocker(ctx))
-
-	requirePending(t, env, w, true)
-	require.Equal(t, 1, env.bank.coinsRead)
 }
 
 func TestEndBlockerKeepsWalletAfterFailedSweep(t *testing.T) {
@@ -279,7 +232,7 @@ func TestEndBlockerKeepsWalletAfterFailedSweep(t *testing.T) {
 	require.NoError(t, env.k.EndBlocker(ctx))
 
 	require.Equal(t, uakt(40), env.bank.balance(ctx, w))
-	requirePending(t, env, w, true)
+	requireFrozen(t, env, w, true)
 
 	events := typedEvents(t, ctx)
 	require.Len(t, events, 1)
@@ -288,8 +241,8 @@ func TestEndBlockerKeepsWalletAfterFailedSweep(t *testing.T) {
 	require.Equal(t, w.String(), failed.Wallet)
 }
 
-// A malformed event naming a pending wallet is a failed sweep for it, even
-// though it fails before the amount is known.
+// A malformed event naming a frozen wallet does not stop the wallet's other
+// completions in the block from being swept, and the wallet stays frozen.
 func TestEndBlockerKeepsWalletAfterMalformedEvent(t *testing.T) {
 	env, w := drainedEnv(t, uakt(15))
 	malformed := sdk.NewEvent("complete_unbonding", sdk.NewAttribute("delegator", w.String()))
@@ -299,23 +252,11 @@ func TestEndBlockerKeepsWalletAfterMalformedEvent(t *testing.T) {
 
 	require.True(t, env.bank.balance(ctx, w).IsZero())
 	require.Equal(t, uakt(15), env.bank.balance(ctx, holdAddress))
-	requirePending(t, env, w, true)
+	requireFrozen(t, env, w, true)
 }
 
-// Untracking costs delegators who are not pending nothing: their completions
-// never reach staking.
-func TestEndBlockerSkipsStakeCheckForOtherDelegators(t *testing.T) {
-	w, n := testAddr(1), testAddr(2)
-	env := pendingEnv(t, w)
-	env.staking.calls = 0
-	ctx := endBlockCtx(env, unbonding(n.String(), "40uakt"))
-
-	require.NoError(t, env.k.EndBlocker(ctx))
-	require.Zero(t, env.staking.calls)
-}
-
-// A failed completion keeps the wallet tracked even when another of its
-// completions in the same block succeeds, in either order.
+// A failed completion does not stop another of the wallet's completions in the
+// same block from being swept, in either order, and the wallet stays frozen.
 func TestEndBlockerKeepsWalletWithAnyFailedSweep(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -341,14 +282,15 @@ func TestEndBlockerKeepsWalletWithAnyFailedSweep(t *testing.T) {
 			held, err := env.k.GetBalance(ctx, w)
 			require.NoError(t, err)
 			require.Equal(t, uakt(15), held)
-			requirePending(t, env, w, true)
+			requireFrozen(t, env, w, true)
 		})
 	}
 }
 
 // Staking completes every mature unbonding before hold runs; every completion
-// of a wallet in the block is swept before the wallet is untracked.
-func TestEndBlockerSweepsEveryEventBeforeUntracking(t *testing.T) {
+// of a wallet in the block is swept, and the wallet, left with nothing, stays
+// frozen.
+func TestEndBlockerSweepsEveryEventOfDrainedWallet(t *testing.T) {
 	env, w := drainedEnv(t, uakt(25))
 	ctx := endBlockCtx(env, unbonding(w.String(), "10uakt"), unbonding(w.String(), "15uakt"))
 
@@ -359,38 +301,12 @@ func TestEndBlockerSweepsEveryEventBeforeUntracking(t *testing.T) {
 	held, err := env.k.GetBalance(ctx, w)
 	require.NoError(t, err)
 	require.Equal(t, uakt(25), held)
-	requirePending(t, env, w, false)
+	requireFrozen(t, env, w, true)
 }
 
-func TestEndBlockerKeepsWalletWhenFundsCheckFails(t *testing.T) {
-	cases := []struct {
-		name  string
-		fault func(*testEnv)
-	}{
-		{name: "staking error", fault: func(env *testEnv) { env.staking.err = errors.New("staking failed") }},
-		{name: "staking panic", fault: func(env *testEnv) { env.staking.panicWith = "staking panicked" }},
-		{name: "balance read panic", fault: func(env *testEnv) { env.bank.readPanic = "bank panicked" }},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			env, w := drainedEnv(t, uakt(40))
-			tc.fault(env)
-			ctx := endBlockCtx(env, unbonding(w.String(), "40uakt"))
-
-			require.NotPanics(t, func() {
-				require.NoError(t, env.k.EndBlocker(ctx))
-			})
-
-			require.Equal(t, uakt(40), env.bank.balance(ctx, holdAddress))
-			requirePending(t, env, w, true)
-		})
-	}
-}
-
-// A completion that paid nothing (a fully slashed entry) still ends the
-// wallet's last unbonding.
-func TestEndBlockerUntracksAfterEmptyCompletion(t *testing.T) {
+// A completion that paid nothing (a fully slashed entry) can end the wallet's
+// last unbonding; the wallet stays frozen.
+func TestEndBlockerKeepsWalletFrozenAfterEmptyCompletion(t *testing.T) {
 	env, w := drainedEnv(t, sdk.NewCoins())
 	ctx := endBlockCtx(env, unbonding(w.String(), ""))
 
@@ -399,12 +315,12 @@ func TestEndBlockerUntracksAfterEmptyCompletion(t *testing.T) {
 	require.True(t, env.bank.balance(ctx, w).IsZero())
 	require.True(t, env.bank.balance(ctx, holdAddress).IsZero())
 	require.Empty(t, typedEvents(t, ctx))
-	requirePending(t, env, w, false)
+	requireFrozen(t, env, w, true)
 }
 
 func TestEndBlockerMissingAttributes(t *testing.T) {
 	w := testAddr(1)
-	env := pendingEnv(t, w)
+	env := frozenEnv(t, w)
 	env.bank.setBalance(env.ctx, w, uakt(100))
 	ctx := endBlockCtx(env, sdk.NewEvent("complete_unbonding", sdk.NewAttribute("amount", "40uakt")))
 

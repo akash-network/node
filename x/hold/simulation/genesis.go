@@ -22,7 +22,7 @@ const (
 // RandomizedGenState generates a hold genesis with default params, up to
 // maxPendingWallets pending wallets, held balances for about half of them,
 // and up to maxUntrackedBalances held balances of wallets no longer pending:
-// a wallet hold stops tracking keeps its held balance.
+// a wallet v2.3.0 stopped tracking keeps its held balance.
 //
 // All of these are fresh addresses, never simulation accounts: hold rejects a
 // pending wallet's withdraw address change, and the simulator stops on any

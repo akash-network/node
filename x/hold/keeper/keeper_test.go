@@ -8,26 +8,32 @@ import (
 	"reflect"
 	"testing"
 
-	sdkmath "cosmossdk.io/math"
 	storetypes "cosmossdk.io/store/types"
 	"github.com/cosmos/cosmos-sdk/codec"
-	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
+	"github.com/cosmos/cosmos-sdk/std"
 	"github.com/cosmos/cosmos-sdk/testutil"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/cosmos/cosmos-sdk/x/authz"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
-	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
+	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 	"github.com/cosmos/gogoproto/proto"
 	"github.com/stretchr/testify/require"
 
+	dvbeta "pkg.akt.dev/go/node/deployment/v1beta4"
 	types "pkg.akt.dev/go/node/hold/v1"
+	mvbeta "pkg.akt.dev/go/node/market/v1beta5"
 	"pkg.akt.dev/go/sdkutil"
 )
 
-// fakeAccounts stands in for the auth keeper's module account lookup.
+// fakeAccounts stands in for the auth keeper's module account lookup, and
+// returns the accounts set stores, keyed by bech32.
 type fakeAccounts struct {
-	missing bool
-	created map[string]bool
+	missing  bool
+	created  map[string]bool
+	accounts map[string]sdk.AccountI
 }
 
 func (a *fakeAccounts) GetModuleAccount(_ context.Context, name string) sdk.ModuleAccountI {
@@ -40,18 +46,25 @@ func (a *fakeAccounts) GetModuleAccount(_ context.Context, name string) sdk.Modu
 	return authtypes.NewEmptyModuleAccount(name)
 }
 
+func (a *fakeAccounts) set(acc sdk.AccountI) {
+	a.accounts[acc.GetAddress().String()] = acc
+}
+
+// GetAccount charges ctx's gas meter for the read, as the auth keeper's store
+// read does, so tests see which meter pays for a lookup.
+func (a *fakeAccounts) GetAccount(ctx context.Context, addr sdk.AccAddress) sdk.AccountI {
+	sdk.UnwrapSDKContext(ctx).GasMeter().ConsumeGas(storetypes.KVGasConfig().ReadCostFlat, storetypes.GasReadCostFlatDesc)
+
+	return a.accounts[addr.String()]
+}
+
 // fakeBank keeps balances in its own store, so a discarded cache context rolls
-// them back the way it rolls back the bank keeper. err and panicWith apply
-// after the coins have moved.
-// fakeBank keeps balances in its own store. err and panicWith apply to
-// SendCoinsFromAccountToModule; readPanic makes the balance reads panic, and
-// coinsRead counts the coins they return.
+// them back the way it rolls back the bank keeper. err and panicWith apply to
+// SendCoinsFromAccountToModule, after the coins have moved.
 type fakeBank struct {
 	key       *storetypes.KVStoreKey
 	err       error
 	panicWith any
-	readPanic any
-	coinsRead int
 }
 
 func (b *fakeBank) setBalance(ctx context.Context, addr sdk.AccAddress, coins sdk.Coins) {
@@ -78,29 +91,7 @@ func (b *fakeBank) balance(ctx context.Context, addr sdk.AccAddress) sdk.Coins {
 }
 
 func (b *fakeBank) GetAllBalances(ctx context.Context, addr sdk.AccAddress) sdk.Coins {
-	if b.readPanic != nil {
-		panic(b.readPanic)
-	}
-
-	coins := b.balance(ctx, addr)
-	b.coinsRead += len(coins)
-
-	return coins
-}
-
-// IterateAccountBalances yields addr's coins in denom order until cb returns
-// true, as the bank keeper does.
-func (b *fakeBank) IterateAccountBalances(ctx context.Context, addr sdk.AccAddress, cb func(sdk.Coin) bool) {
-	if b.readPanic != nil {
-		panic(b.readPanic)
-	}
-
-	for _, coin := range b.balance(ctx, addr) {
-		b.coinsRead++
-		if cb(coin) {
-			return
-		}
-	}
+	return b.balance(ctx, addr)
 }
 
 func (b *fakeBank) SendCoinsFromAccountToModule(ctx context.Context, from sdk.AccAddress, module string, amt sdk.Coins) error {
@@ -141,83 +132,13 @@ func (d *fakeDistr) DeleteDelegatorWithdrawAddr(_ context.Context, del, _ sdk.Ac
 	return nil
 }
 
-// fakeStaking reports a wallet's staking records, keyed by bech32: a
-// delegation, an unbonding delegation, or a validator the wallet operates.
-// err and panicWith apply to every call.
-type fakeStaking struct {
-	delegations map[string]bool
-	unbonding   map[string]bool
-	validators  map[string]bool
-	err         error
-	panicWith   any
-	calls       int
-}
-
-func (s *fakeStaking) fail() error {
-	s.calls++
-
-	if s.panicWith != nil {
-		panic(s.panicWith)
-	}
-
-	return s.err
-}
-
-func (s *fakeStaking) GetDelegatorDelegations(_ context.Context, delegator sdk.AccAddress, _ uint16) ([]stakingtypes.Delegation, error) {
-	if err := s.fail(); err != nil {
-		return nil, err
-	}
-
-	if !s.delegations[delegator.String()] {
-		return nil, nil
-	}
-
-	return []stakingtypes.Delegation{
-		stakingtypes.NewDelegation(delegator.String(), sdk.ValAddress(testAddr(7)).String(), sdkmath.LegacyOneDec()),
-	}, nil
-}
-
-func (s *fakeStaking) GetUnbondingDelegations(_ context.Context, delegator sdk.AccAddress, _ uint16) ([]stakingtypes.UnbondingDelegation, error) {
-	if err := s.fail(); err != nil {
-		return nil, err
-	}
-
-	if !s.unbonding[delegator.String()] {
-		return nil, nil
-	}
-
-	return []stakingtypes.UnbondingDelegation{{
-		DelegatorAddress: delegator.String(),
-		ValidatorAddress: sdk.ValAddress(testAddr(7)).String(),
-	}}, nil
-}
-
-func (s *fakeStaking) GetValidator(_ context.Context, addr sdk.ValAddress) (stakingtypes.Validator, error) {
-	if err := s.fail(); err != nil {
-		return stakingtypes.Validator{}, err
-	}
-
-	if !s.validators[sdk.AccAddress(addr).String()] {
-		return stakingtypes.Validator{}, stakingtypes.ErrNoValidatorFound
-	}
-
-	return stakingtypes.Validator{OperatorAddress: addr.String()}, nil
-}
-
 type testEnv struct {
 	ctx      sdk.Context
+	cdc      codec.Codec
 	k        *keeper
 	bank     *fakeBank
 	distr    *fakeDistr
-	staking  *fakeStaking
 	accounts *fakeAccounts
-}
-
-// stake gives each wallet a delegation.
-func (env *testEnv) stake(wallets ...sdk.AccAddress) {
-	for _, wallet := range wallets {
-		env.staking.delegations[wallet.String()] = true
-	}
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -233,19 +154,27 @@ func newTestEnv(t *testing.T) *testEnv {
 			map[string]*storetypes.TransientStoreKey{types.TStoreKey: tkey},
 			nil,
 		),
-		bank:  &fakeBank{key: bankKey},
-		distr: &fakeDistr{withdraw: map[string]sdk.AccAddress{}},
-		staking: &fakeStaking{
-			delegations: map[string]bool{},
-			unbonding:   map[string]bool{},
-			validators:  map[string]bool{},
-		},
-		accounts: &fakeAccounts{created: map[string]bool{}},
+		bank:     &fakeBank{key: bankKey},
+		distr:    &fakeDistr{withdraw: map[string]sdk.AccAddress{}},
+		accounts: &fakeAccounts{created: map[string]bool{}, accounts: map[string]sdk.AccountI{}},
 	}
 
-	cdc := codec.NewProtoCodec(codectypes.NewInterfaceRegistry())
+	// Built as the app builds its codec, with akash's custom signers. The
+	// registry holds the messages the default params allow and those the
+	// tests name.
+	env.cdc = sdkutil.NewCodecOptions().NewCodec()
+	ir := env.cdc.InterfaceRegistry()
+	std.RegisterInterfaces(ir)
+	types.RegisterInterfaces(ir)
+	banktypes.RegisterInterfaces(ir)
+	distrtypes.RegisterInterfaces(ir)
+	authz.RegisterInterfaces(ir)
+	govv1.RegisterInterfaces(ir)
+	dvbeta.RegisterInterfaces(ir)
+	mvbeta.RegisterInterfaces(ir)
+
 	authority := authtypes.NewModuleAddress(govtypes.ModuleName).String()
-	env.k = NewKeeper(cdc, key, tkey, env.accounts, env.bank, env.distr, env.staking, authority).(*keeper)
+	env.k = NewKeeper(env.cdc, key, tkey, env.accounts, env.bank, env.distr, authority).(*keeper)
 
 	return env
 }

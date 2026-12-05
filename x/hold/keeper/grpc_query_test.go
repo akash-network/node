@@ -15,7 +15,7 @@ import (
 func TestQueryPendingWalletsPaginates(t *testing.T) {
 	env := newTestEnv(t)
 	a, b, c := testAddr(1), testAddr(2), testAddr(3)
-	require.NoError(t, env.k.AddPendingWallets(env.ctx, []sdk.AccAddress{c, a, b}))
+	require.NoError(t, env.k.FreezeWallets(env.ctx, []sdk.AccAddress{c, a, b}))
 	q := env.k.NewQuerier()
 
 	first, err := q.PendingWallets(env.ctx, &types.QueryPendingWalletsRequest{
@@ -37,7 +37,7 @@ func TestQueryPendingWalletsPaginates(t *testing.T) {
 func TestQueryBalance(t *testing.T) {
 	env := newTestEnv(t)
 	a, d := testAddr(1), testAddr(4)
-	require.NoError(t, env.k.AddPendingWallets(env.ctx, []sdk.AccAddress{a}))
+	require.NoError(t, env.k.FreezeWallets(env.ctx, []sdk.AccAddress{a}))
 	require.NoError(t, env.k.recordHeld(env.ctx, a, uakt(5), types.SourceUnbonding))
 	q := env.k.NewQuerier()
 
