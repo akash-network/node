@@ -521,6 +521,10 @@ func (app *App) InitNormalKeepers(
 	// restriction chain.
 	app.Keepers.Cosmos.Bank.AppendSendRestriction(app.Keepers.Akash.Hold.SendRestriction)
 
+	// Enforce uact non-transferability at the transfer layer, where the bank
+	// SendEnabled flag is not checked.
+	app.Keepers.Cosmos.Bank.AppendSendRestriction(NewUactSendRestriction(app.Keepers.Cosmos.Acct, app.Keepers.Cosmos.IBC.ChannelKeeper))
+
 	app.Keepers.Akash.Wasm = wkeeper.NewKeeper(
 		cdc,
 		app.keys[wtypes.StoreKey],
