@@ -590,15 +590,15 @@ function prepare_state() {
 
 				rm -f "config/genesis.json"
 
-				cp -r "$srcval/config/genesis.json" "config/genesis.json"
+				cp -R "$srcval/config/genesis.json" "config/genesis.json"
 
 				local state
 				state=$(cat data/priv_validator_state.json)
 
 				rm -rf "data"
 				rm -rf "wasm"
-				cp -r "$srcval/data" ./
-				cp -r "$srcval/wasm" ./
+				cp -R "$srcval/data" ./
+				cp -R "$srcval/wasm" ./
 
 				echo "$state" > data/priv_validator_state.json
 				popd

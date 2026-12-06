@@ -11,7 +11,7 @@ test -f "$package/operator-configuration.md"
 await import(process.argv[2] === 'relayer' ? './local/relay.ts' : './reporter/run.ts');
 JS
 )
-if find "$package/contracts/solana/node_modules/bigint-buffer" -name '*.node' -print -quit | grep -q .; then
+if [[ -n "$(find "$package/contracts/solana/node_modules/bigint-buffer" -name '*.node' -print -quit)" ]]; then
   echo 'Native bigint-buffer binding must not be shipped.' >&2; exit 1
 fi
 fixture=$(mktemp -d "$SOLANA_CACHE/operator-smoke.XXXXXX")
