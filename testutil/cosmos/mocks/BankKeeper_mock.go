@@ -280,6 +280,63 @@ func (_c *BankKeeper_GetSupply_Call) RunAndReturn(run func(ctx context.Context, 
 	return _c
 }
 
+// IsSendEnabledDenom provides a mock function for the type BankKeeper
+func (_mock *BankKeeper) IsSendEnabledDenom(ctx context.Context, denom string) bool {
+	ret := _mock.Called(ctx, denom)
+
+	if len(ret) == 0 {
+		panic("no return value specified for IsSendEnabledDenom")
+	}
+
+	var r0 bool
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) bool); ok {
+		r0 = returnFunc(ctx, denom)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	return r0
+}
+
+// BankKeeper_IsSendEnabledDenom_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsSendEnabledDenom'
+type BankKeeper_IsSendEnabledDenom_Call struct {
+	*mock.Call
+}
+
+// IsSendEnabledDenom is a helper method to define mock.On call
+//   - ctx context.Context
+//   - denom string
+func (_e *BankKeeper_Expecter) IsSendEnabledDenom(ctx interface{}, denom interface{}) *BankKeeper_IsSendEnabledDenom_Call {
+	return &BankKeeper_IsSendEnabledDenom_Call{Call: _e.mock.On("IsSendEnabledDenom", ctx, denom)}
+}
+
+func (_c *BankKeeper_IsSendEnabledDenom_Call) Run(run func(ctx context.Context, denom string)) *BankKeeper_IsSendEnabledDenom_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *BankKeeper_IsSendEnabledDenom_Call) Return(b bool) *BankKeeper_IsSendEnabledDenom_Call {
+	_c.Call.Return(b)
+	return _c
+}
+
+func (_c *BankKeeper_IsSendEnabledDenom_Call) RunAndReturn(run func(ctx context.Context, denom string) bool) *BankKeeper_IsSendEnabledDenom_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // MintCoins provides a mock function for the type BankKeeper
 func (_mock *BankKeeper) MintCoins(ctx context.Context, moduleName string, amt types.Coins) error {
 	ret := _mock.Called(ctx, moduleName, amt)

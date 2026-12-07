@@ -522,6 +522,13 @@ func (app *App) InitNormalKeepers(
 	// chain.
 	app.Keepers.Cosmos.Bank.AppendSendRestriction(app.Keepers.Akash.Hold.SendRestriction)
 
+	// While ACT sends are disabled, accounts may send ACT only to the
+	// addresses in bme's act_dest param, escrow and bme by default. Bank
+	// checks the send-enabled flag only in MsgSend and MsgMultiSend, so
+	// distribution deposits and fees would otherwise carry ACT between
+	// accounts. Payouts from module accounts always go through.
+	app.Keepers.Cosmos.Bank.AppendSendRestriction(app.Keepers.Akash.Bme.SendRestriction)
+
 	app.Keepers.Akash.Wasm = wkeeper.NewKeeper(
 		cdc,
 		app.keys[wtypes.StoreKey],

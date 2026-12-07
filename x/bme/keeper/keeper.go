@@ -51,6 +51,8 @@ type Keeper interface {
 
 	RequestBurnMint(ctx context.Context, srcAddr sdk.AccAddress, dstAddr sdk.AccAddress, burnCoin sdk.Coin, toDenom string) (bmetypes.LedgerRecordID, error)
 
+	SendRestriction(ctx context.Context, from, to sdk.AccAddress, amt sdk.Coins) (sdk.AccAddress, error)
+
 	InitGenesis(ctx sdk.Context, data *bmetypes.GenesisState)
 	ExportGenesis(ctx sdk.Context) *bmetypes.GenesisState
 
