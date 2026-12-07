@@ -40,6 +40,27 @@ Goal of the upgrade here
 Add new upgrades after this line based on the template above
 -----
 
+##### v2.4.0
+
+###### Description
+
+Freezes wallets in x/hold. `MsgFreeze`, signed by the wallet itself, freezes it
+for good. Wallets still in v2.3.0's pending set are carried over as frozen: the
+set keeps its prefix (`0x01 0x01`), and its collection is renamed
+`frozen_wallets`. Listed wallets that v2.3.0 already dropped as drained stay
+unfrozen, and drained wallets are no longer removed.
+
+A frozen wallet may only sign, or pay fees for, the messages in hold's new
+`allowed_msgs` param. The handler sets it to `MsgCloseDeployment` (deployment
+v1beta4) and `MsgCloseLease` (market v1beta5). Governance can change the list
+but can never allow `MsgSetWithdrawAddress`. Transfers into a frozen wallet are
+rejected, except payouts from module accounts: distribution payouts are still
+redirected to hold, and IBC receives and refunds are rejected.
+
+Frozen-set lookups charge no gas, so each `MsgSetWithdrawAddress` and each
+distribution payout costs 1000 gas less than in v2.3.0. There are no store
+changes and no migrations; hold stays at consensus version 1.
+
 ##### v2.3.0
 
 ###### Description

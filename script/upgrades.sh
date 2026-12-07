@@ -252,7 +252,7 @@ function content_name() {
 }
 
 function content_location() {
-	name=$(wget "$1" --spider --server-response -O - 2>&1 | grep -i -m 1 "Location:" | awk '{print $2}' | tr -d '\n')
+	name=$(grep -i -m 1 "Location:" <<<"$(wget "$1" --spider --server-response -O - 2>&1)" | awk '{print $2}' | tr -d '\n')
 	# shellcheck disable=SC2181
 	if [[ "$name" == "" ]]; then
 		echo "$1"
@@ -492,10 +492,19 @@ function prepare_state() {
 
 			echo "Unpacking snapshot from $snap_file..."
 
+			# pipefail for this pipeline only: tr's exit status alone would hide a
+			# failing pv, decompressor or tar (e.g. a truncated or corrupt snapshot)
 			# shellcheck disable=SC2086
-			(pv -petrafb -i 5 "$snap_file" | eval "$tar_cmd") 2>&1 | stdbuf -o0 tr '\r' '\n'
+			if ! (set -o pipefail; (pv -petrafb -i 5 "$snap_file" | eval "$tar_cmd") 2>&1 | stdbuf -o0 tr '\r' '\n'); then
+				echoerr "failed to unpack snapshot $snap_file"
+				exit 1
+			fi
 
-			rm -f upgrade-info.json
+			# the snapshot carries the source network's last upgrade-info.json in data/;
+			# left there, cosmovisor treats it as a pending upgrade and tries to switch
+			# to (or download) its binary on start; on linux/amd64 it would silently
+			# download and run the old release, so CI would not catch a regression
+			rm -f upgrade-info.json data/upgrade-info.json
 
 			popd
 		else
@@ -590,15 +599,15 @@ function prepare_state() {
 
 				rm -f "config/genesis.json"
 
-				cp -r "$srcval/config/genesis.json" "config/genesis.json"
+				cp -R "$srcval/config/genesis.json" "config/genesis.json"
 
 				local state
 				state=$(cat data/priv_validator_state.json)
 
 				rm -rf "data"
 				rm -rf "wasm"
-				cp -r "$srcval/data" ./
-				cp -r "$srcval/wasm" ./
+				cp -R "$srcval/data" ./
+				cp -R "$srcval/wasm" ./
 
 				echo "$state" > data/priv_validator_state.json
 				popd

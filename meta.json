@@ -74,6 +74,11 @@
             "skipped": false,
             "from_binary": "v2.2.0",
             "from_version": "v2.2.0"
+        },
+        "v2.4.0": {
+            "skipped": false,
+            "from_binary": "v2.3.0",
+            "from_version": "v2.3.0"
         }
     }
 }

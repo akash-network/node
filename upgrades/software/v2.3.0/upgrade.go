@@ -64,7 +64,7 @@ func (up *upgrade) UpgradeHandler() upgradetypes.UpgradeHandler {
 			return nil, fmt.Errorf("pending wallets: %w", err)
 		}
 
-		if err := up.Keepers.Akash.Hold.AddPendingWallets(sctx, wallets); err != nil {
+		if err := up.Keepers.Akash.Hold.FreezeWallets(sctx, wallets); err != nil {
 			return nil, fmt.Errorf("load pending wallets: %w", err)
 		}
 

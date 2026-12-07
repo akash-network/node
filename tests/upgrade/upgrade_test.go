@@ -414,6 +414,8 @@ func TestUpgrade(t *testing.T) {
 			require.True(t, isOwnerExecutable(info.Mode()), "akash must be executable file")
 		}
 
+		require.NoError(t, requireNoPendingUpgrade(homedir))
+
 		res, err := valCmd.execute(ctx, "tendermint show-node-id")
 		require.NoError(t, err)
 
@@ -476,7 +478,7 @@ func TestUpgrade(t *testing.T) {
 				fmt.Sprintf("AKASH_API_ADDRESS=tcp://%s:%d", listenAddr, params.apiPort),
 				"DAEMON_NAME=akash",
 				"DAEMON_RESTART_AFTER_UPGRADE=true",
-				"DAEMON_ALLOW_DOWNLOAD_BINARIES=true",
+				fmt.Sprintf("DAEMON_ALLOW_DOWNLOAD_BINARIES=%t", allowBinaryDownloads(*upgradeVersion)),
 				"DAEMON_RESTART_DELAY=3s",
 				"COSMOVISOR_COLOR_LOGS=false",
 				"UNSAFE_SKIP_BACKUP=true",
@@ -854,6 +856,36 @@ func newValidator(ctx context.Context, t *testing.T, params validatorParams, tCo
 
 func isOwnerExecutable(mode os.FileMode) bool {
 	return mode&0100 != 0
+}
+
+// allowBinaryDownloads reports whether cosmovisor may download upgrade
+// binaries. Only a release upgrade needs to: a local upgrade's binary is
+// installed beforehand, so a stale upgrade record fails the node instead of
+// having cosmovisor download the release it names.
+func allowBinaryDownloads(upgradeVersion string) bool {
+	return upgradeVersion != "local"
+}
+
+// requireNoPendingUpgrade returns an error if home holds an upgrade record,
+// such as the one a snapshot of an upgraded network carries: cosmovisor would
+// act on it at start.
+func requireNoPendingUpgrade(home string) error {
+	path := fmt.Sprintf("%s/data/upgrade-info.json", home)
+
+	data, err := os.ReadFile(path) //nolint:gosec // a validator home under the test workdir
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	var plan upgradetypes.Plan
+	if err = json.Unmarshal(data, &plan); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+
+	return fmt.Errorf("pending upgrade %q in %s: cosmovisor would act on it at start", plan.Name, path)
 }
 
 func executeCommand(ctx context.Context, env []string, cmd string, args ...string) ([]byte, error) {

@@ -12,8 +12,10 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	"github.com/cosmos/cosmos-sdk/codec"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	"github.com/cosmos/cosmos-sdk/types/tx/signing"
 	authsign "github.com/cosmos/cosmos-sdk/x/auth/signing"
 	"github.com/cosmos/cosmos-sdk/x/authz"
@@ -23,13 +25,17 @@ import (
 	minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	"github.com/cosmos/gogoproto/proto"
+	ibctransfertypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 	"github.com/stretchr/testify/require"
 
+	dv1 "pkg.akt.dev/go/node/deployment/v1"
+	dvbeta "pkg.akt.dev/go/node/deployment/v1beta4"
 	htypes "pkg.akt.dev/go/node/hold/v1"
 	"pkg.akt.dev/go/sdkutil"
 
 	"pkg.akt.dev/node/v2/app"
 	"pkg.akt.dev/node/v2/testutil/state"
+	"pkg.akt.dev/node/v2/x/hold"
 	holdkeeper "pkg.akt.dev/node/v2/x/hold/keeper"
 )
 
@@ -246,16 +252,30 @@ func (h *suite) held(t *testing.T, wallet sdk.AccAddress) sdk.Coins {
 func (h *suite) pending(t *testing.T, wallet sdk.AccAddress) bool {
 	t.Helper()
 
-	pending, err := h.a.Keepers.Akash.Hold.IsPending(h.ctx(), wallet)
+	frozen, err := h.a.Keepers.Akash.Hold.IsFrozen(h.ctx(), wallet)
 	require.NoError(t, err)
 
-	return pending
+	return frozen
 }
 
 func (h *suite) addPending(t *testing.T, wallets ...sdk.AccAddress) {
 	t.Helper()
 
-	require.NoError(t, h.a.Keepers.Akash.Hold.AddPendingWallets(h.ctx(), wallets))
+	require.NoError(t, h.a.Keepers.Akash.Hold.FreezeWallets(h.ctx(), wallets))
+}
+
+// allow lets frozen wallets sign msgs on top of the default allowed messages,
+// as governance may. Otherwise they cannot sign the staking and distribution
+// messages that trigger payouts.
+func (h *suite) allow(t *testing.T, msgs ...sdk.Msg) {
+	t.Helper()
+
+	params := htypes.DefaultParams()
+	for _, msg := range msgs {
+		params.AllowedMsgs = append(params.AllowedMsgs, sdk.MsgTypeURL(msg))
+	}
+
+	require.NoError(t, h.a.Keepers.Akash.Hold.SetParams(h.ctx(), params))
 }
 
 // spendAll moves every coin wallet holds to to, leaving wallet empty.
@@ -295,6 +315,14 @@ func (h *suite) requireInvariant(t *testing.T) {
 
 	actual := h.a.Keepers.Cosmos.Bank.GetAllBalances(ctx, holdkeeper.Address())
 	require.True(t, total.Equal(actual), "recorded %s, module account holds %s", total, actual)
+}
+
+// requireFrozenWalletErr checks that a transaction failed with ErrFrozenWallet.
+func requireFrozenWalletErr(t *testing.T, res *abci.ExecTxResult) {
+	t.Helper()
+
+	require.Equal(t, htypes.ModuleName, res.Codespace, res.Log)
+	require.Equal(t, htypes.ErrFrozenWallet.ABCICode(), res.Code, res.Log)
 }
 
 // The app's simulation includes hold, so simulated runs generate its genesis
@@ -354,13 +382,13 @@ func TestHoldCapturesCompletedUnbonding(t *testing.T) {
 	require.Equal(t, bBefore.Add(coin(300_000)), h.balance(b.addr))
 	require.Equal(t, coin(400_000), h.balance(holdkeeper.Address()))
 	require.Equal(t, sdk.NewCoins(coin(400_000)), h.held(t, w.addr))
-	require.True(t, h.pending(t, w.addr), "600_000 is still delegated")
+	require.True(t, h.pending(t, w.addr))
 	h.requireInvariant(t)
 }
 
-// Once a wallet's last unbonding is swept and it holds no coins, it is no
-// longer tracked; its held balance stays recorded.
-func TestHoldUntracksWalletOnceDrained(t *testing.T) {
+// Once a wallet's last unbonding is swept and it holds no coins, it stays
+// frozen, and its held balance stays recorded.
+func TestHoldKeepsDrainedWalletFrozen(t *testing.T) {
 	h, w, b, _ := newStakingSuite(t)
 	val := h.validator(t).GetOperator()
 
@@ -370,42 +398,21 @@ func TestHoldUntracksWalletOnceDrained(t *testing.T) {
 	require.Zero(t, res.Code, res.Log)
 
 	h.addPending(t, w.addr)
-	require.True(t, h.pending(t, w.addr), "its unbonding is still in flight")
+	require.True(t, h.pending(t, w.addr))
 	h.spendAll(t, w.addr, b.addr)
 
 	h.commitBlock(t, h.now.Add(11*time.Second))
 
 	require.True(t, h.balance(w.addr).IsZero())
-	require.False(t, h.pending(t, w.addr))
-	require.Equal(t, sdk.NewCoins(coin(1_000_000)), h.held(t, w.addr))
-	h.requireInvariant(t)
-}
-
-// A wallet still holding coins after its last unbonding is swept stays
-// tracked.
-func TestHoldKeepsDrainedWalletHoldingCoins(t *testing.T) {
-	h, w, _, _ := newStakingSuite(t)
-	val := h.validator(t).GetOperator()
-
-	res := h.deliver(t, w.key, stakingtypes.NewMsgDelegate(w.addr.String(), val, coin(1_000_000)))
-	require.Zero(t, res.Code, res.Log)
-	res = h.deliver(t, w.key, stakingtypes.NewMsgUndelegate(w.addr.String(), val, coin(1_000_000)))
-	require.Zero(t, res.Code, res.Log)
-
-	h.addPending(t, w.addr)
-	h.commitBlock(t, h.now.Add(11*time.Second))
-
-	// 10_000_000 funded, 1_000_000 staked and swept, two 10uakt fees.
-	require.Equal(t, coin(8_999_980), h.balance(w.addr))
-	require.True(t, h.pending(t, w.addr))
+	require.True(t, h.pending(t, w.addr), "a drained wallet stays frozen")
 	require.Equal(t, sdk.NewCoins(coin(1_000_000)), h.held(t, w.addr))
 	h.requireInvariant(t)
 }
 
 // A pending wallet's whole life: its rewards are captured when it undelegates
-// everything, its stake when that unbonding completes, and only then, with
-// its own coins spent, is it untracked.
-func TestHoldCapturesRewardsAndStakeBeforeUntracking(t *testing.T) {
+// everything, and its stake when that unbonding completes. With its own coins
+// spent too, it stays frozen. Governance lets frozen wallets undelegate here.
+func TestHoldCapturesRewardsAndStake(t *testing.T) {
 	h, w, b, _ := newStakingSuite(t)
 	val := h.validator(t).GetOperator()
 
@@ -413,6 +420,7 @@ func TestHoldCapturesRewardsAndStakeBeforeUntracking(t *testing.T) {
 	require.Zero(t, res.Code, res.Log)
 
 	h.addPending(t, w.addr)
+	h.allow(t, &stakingtypes.MsgUndelegate{})
 
 	// w holds half of the validator's stake, so half of the rewards.
 	h.allocateRewards(t)
@@ -420,16 +428,17 @@ func TestHoldCapturesRewardsAndStakeBeforeUntracking(t *testing.T) {
 	res = h.deliver(t, w.key, stakingtypes.NewMsgUndelegate(w.addr.String(), val, coin(1_000_000)))
 	require.Zero(t, res.Code, res.Log)
 	require.Equal(t, sdk.NewCoins(coin(500_000)), h.held(t, w.addr), "rewards are paid out when the delegation is removed")
-	require.True(t, h.pending(t, w.addr), "its unbonding is still in flight")
+	require.True(t, h.pending(t, w.addr))
 	h.spendAll(t, w.addr, b.addr)
 
 	h.commitBlock(t, h.now.Add(11*time.Second))
 
-	require.False(t, h.pending(t, w.addr))
+	require.True(t, h.pending(t, w.addr), "a drained wallet stays frozen")
 	require.Equal(t, sdk.NewCoins(coin(1_500_000)), h.held(t, w.addr))
 	h.requireInvariant(t)
 }
 
+// Governance lets frozen wallets withdraw their rewards here.
 func TestHoldRedirectsWithdrawnRewards(t *testing.T) {
 	h, w, _, _ := newStakingSuite(t)
 	val := h.validator(t).GetOperator()
@@ -438,6 +447,7 @@ func TestHoldRedirectsWithdrawnRewards(t *testing.T) {
 	require.Zero(t, res.Code, res.Log)
 
 	h.addPending(t, w.addr)
+	h.allow(t, &distrtypes.MsgWithdrawDelegatorReward{})
 
 	// w holds half of the validator's stake, so half of the rewards.
 	h.allocateRewards(t)
@@ -469,7 +479,9 @@ func TestHoldRedirectsOtherDistributionPayouts(t *testing.T) {
 		res := h.deliver(t, w.key, stakingtypes.NewMsgDelegate(w.addr.String(), val, coin(1_000_000)))
 		require.Zero(t, res.Code, res.Log)
 
+		// Governance lets frozen wallets delegate here.
 		h.addPending(t, w.addr)
+		h.allow(t, &stakingtypes.MsgDelegate{})
 		h.allocateRewards(t)
 		wBefore := h.balance(w.addr)
 
@@ -542,13 +554,11 @@ func TestHoldRejectsWithdrawAddressChange(t *testing.T) {
 	h.addPending(t, w.addr)
 
 	res = h.deliver(t, w.key, distrtypes.NewMsgSetWithdrawAddress(w.addr, x))
-	require.Equal(t, htypes.ModuleName, res.Codespace, res.Log)
-	require.Equal(t, htypes.ErrPendingWallet.ABCICode(), res.Code, res.Log)
+	requireFrozenWalletErr(t, res)
 
 	exec := authz.NewMsgExec(g.addr, []sdk.Msg{distrtypes.NewMsgSetWithdrawAddress(w.addr, x)})
 	res = h.deliver(t, g.key, &exec)
-	require.Equal(t, htypes.ModuleName, res.Codespace, res.Log)
-	require.Equal(t, htypes.ErrPendingWallet.ABCICode(), res.Code, res.Log)
+	requireFrozenWalletErr(t, res)
 
 	withdraw, err := h.a.Keepers.Cosmos.Distr.GetDelegatorWithdrawAddr(h.ctx(), w.addr)
 	require.NoError(t, err)
@@ -556,6 +566,240 @@ func TestHoldRejectsWithdrawAddressChange(t *testing.T) {
 
 	res = h.deliver(t, b.key, distrtypes.NewMsgSetWithdrawAddress(b.addr, x))
 	require.Zero(t, res.Code, res.Log)
+}
+
+func (h *suite) withdrawAddr(t *testing.T, wallet sdk.AccAddress) sdk.AccAddress {
+	t.Helper()
+
+	withdraw, err := h.a.Keepers.Cosmos.Distr.GetDelegatorWithdrawAddr(h.ctx(), wallet)
+	require.NoError(t, err)
+
+	return withdraw
+}
+
+// MsgFreeze clears w's withdraw address, so a later message in the same
+// transaction could set it again and send w's rewards past hold for good. The
+// transaction treats w as frozen throughout, so the ante handler rejects it
+// whole, before the fee, and w stays unfrozen with its own withdraw address.
+func TestHoldRejectsWithdrawAddressInFreezingTx(t *testing.T) {
+	x := newActor("hold withdraw target").addr
+
+	t.Run("signed by w", func(t *testing.T) {
+		h, w, _, _ := newStakingSuite(t)
+		wBefore := h.balance(w.addr)
+
+		res := h.deliver(t, w.key, &htypes.MsgFreeze{Address: w.addr.String()}, distrtypes.NewMsgSetWithdrawAddress(w.addr, x))
+		requireFrozenWalletErr(t, res)
+		require.False(t, h.pending(t, w.addr), "the transaction is rolled back")
+		require.Equal(t, w.addr, h.withdrawAddr(t, w.addr))
+		require.Equal(t, wBefore, h.balance(w.addr), "w pays no fee")
+	})
+
+	t.Run("executed by a grantee", func(t *testing.T) {
+		h, w, _, g := newStakingSuite(t)
+
+		expiration := h.now.Add(365 * 24 * time.Hour)
+		var grants []sdk.Msg
+		for _, msg := range []sdk.Msg{&htypes.MsgFreeze{}, &distrtypes.MsgSetWithdrawAddress{}} {
+			grant, err := authz.NewMsgGrant(w.addr, g.addr, authz.NewGenericAuthorization(sdk.MsgTypeURL(msg)), &expiration)
+			require.NoError(t, err)
+			grants = append(grants, grant)
+		}
+
+		res := h.deliver(t, w.key, grants...)
+		require.Zero(t, res.Code, res.Log)
+
+		gBefore := h.balance(g.addr)
+		exec := authz.NewMsgExec(g.addr, []sdk.Msg{
+			&htypes.MsgFreeze{Address: w.addr.String()},
+			distrtypes.NewMsgSetWithdrawAddress(w.addr, x),
+		})
+		res = h.deliver(t, g.key, &exec)
+		requireFrozenWalletErr(t, res)
+		require.False(t, h.pending(t, w.addr), "the transaction is rolled back")
+		require.Equal(t, w.addr, h.withdrawAddr(t, w.addr))
+		require.Equal(t, gBefore, h.balance(g.addr), "g pays no fee")
+	})
+}
+
+// A thief holding w's key may point w's withdraw address at their own account
+// before w freezes itself. The freeze resets it, so rewards withdrawn after it
+// are held, not paid to the thief. Governance lets frozen wallets withdraw
+// their rewards here.
+func TestHoldFreezeResetsCustomWithdrawAddress(t *testing.T) {
+	h, w, _, _ := newStakingSuite(t)
+	x := newActor("hold withdraw thief").addr
+	val := h.validator(t).GetOperator()
+
+	res := h.deliver(t, w.key, stakingtypes.NewMsgDelegate(w.addr.String(), val, coin(1_000_000)))
+	require.Zero(t, res.Code, res.Log)
+
+	res = h.deliver(t, w.key, distrtypes.NewMsgSetWithdrawAddress(w.addr, x))
+	require.Zero(t, res.Code, res.Log)
+	require.Equal(t, x, h.withdrawAddr(t, w.addr))
+
+	res = h.deliver(t, w.key, &htypes.MsgFreeze{Address: w.addr.String()})
+	require.Zero(t, res.Code, res.Log)
+	require.True(t, h.pending(t, w.addr))
+	require.Equal(t, w.addr, h.withdrawAddr(t, w.addr), "the freeze resets the withdraw address")
+
+	var resets []proto.Message
+	for _, event := range holdEvents(t, res.Events) {
+		if _, ok := event.(*htypes.EventWithdrawAddressReset); ok {
+			resets = append(resets, event)
+		}
+	}
+	require.Equal(t, []proto.Message{&htypes.EventWithdrawAddressReset{
+		Wallet:   w.addr.String(),
+		Previous: x.String(),
+	}}, resets)
+
+	h.allow(t, &distrtypes.MsgWithdrawDelegatorReward{})
+	h.allocateRewards(t)
+	wBefore, heldBefore := h.balance(w.addr), h.held(t, w.addr)
+
+	res = h.deliver(t, w.key, distrtypes.NewMsgWithdrawDelegatorReward(w.addr.String(), val))
+	require.Zero(t, res.Code, res.Log)
+
+	var paid sdk.Coins
+	for _, event := range res.Events {
+		if event.Type == distrtypes.EventTypeWithdrawRewards {
+			amount, _ := sdk.Event(event).GetAttribute(sdk.AttributeKeyAmount)
+			amt, err := sdk.ParseCoinsNormalized(amount.Value)
+			require.NoError(t, err)
+			paid = paid.Add(amt...)
+		}
+	}
+
+	require.True(t, paid.IsAllPositive(), "distribution pays out w's rewards")
+	require.Empty(t, h.a.Keepers.Cosmos.Bank.GetAllBalances(h.ctx(), x), "the thief receives nothing")
+	require.Equal(t, heldBefore.Add(paid...), h.held(t, w.addr))
+	require.Equal(t, wBefore.Sub(coin(10)), h.balance(w.addr), "only the fee leaves the wallet")
+	require.Contains(t, holdEvents(t, res.Events), proto.Message(&htypes.EventFundsHeld{
+		Wallet: w.addr.String(),
+		Amount: paid,
+		Source: htypes.SourceDistribution,
+	}))
+	h.requireInvariant(t)
+}
+
+// The ante handler sets a wallet's public key before its messages run, so a
+// wallet that has never signed can freeze itself in its first transaction.
+func TestHoldFreezeFirstTransaction(t *testing.T) {
+	h := newSuite(t)
+	w := newActor("hold first transaction")
+	h.fund(t, w.addr, sdk.NewCoins(coin(1_000_000)))
+
+	acct := h.a.Keepers.Cosmos.Acct
+	require.Nil(t, acct.GetAccount(h.ctx(), w.addr).GetPubKey(), "w has never signed")
+
+	res := h.deliver(t, w.key, &htypes.MsgFreeze{Address: w.addr.String()})
+	require.Zero(t, res.Code, res.Log)
+
+	require.True(t, h.pending(t, w.addr))
+	require.Equal(t, w.key.PubKey(), acct.GetAccount(h.ctx(), w.addr).GetPubKey())
+}
+
+// The signer of MsgFreeze is the wallet it names, so another key cannot
+// freeze it. w has signed before, so FreezeWallet would accept it: only the
+// ante handler's signature checks stop n.
+func TestHoldFreezeSignedByOtherKey(t *testing.T) {
+	h := newSuite(t)
+	w, n := newActor("hold freeze target"), newActor("hold freeze stranger")
+	for _, a := range []actor{w, n} {
+		h.fund(t, a.addr, sdk.NewCoins(coin(1_000_000)))
+	}
+
+	res := h.deliver(t, w.key, banktypes.NewMsgSend(w.addr, n.addr, sdk.NewCoins(coin(1))))
+	require.Zero(t, res.Code, res.Log)
+	require.NotNil(t, h.a.Keepers.Cosmos.Acct.GetAccount(h.ctx(), w.addr).GetPubKey())
+
+	// The transaction carries n's public key, which does not match its
+	// signer, w.
+	res = h.deliver(t, n.key, &htypes.MsgFreeze{Address: w.addr.String()})
+	require.Equal(t, sdkerrors.RootCodespace, res.Codespace, res.Log)
+	require.Equal(t, sdkerrors.ErrInvalidPubKey.ABCICode(), res.Code, res.Log)
+	require.False(t, h.pending(t, w.addr))
+}
+
+// Once w freezes itself, it can sign only the messages the params allow, and
+// no account but a module account can send it coins.
+func TestHoldFrozenWalletRestrictions(t *testing.T) {
+	h := newSuite(t)
+	w, n, m := newActor("hold frozen wallet"), newActor("hold frozen sender"), newActor("hold frozen bystander")
+	for _, a := range []actor{w, n, m} {
+		h.fund(t, a.addr, sdk.NewCoins(coin(1_000_000)))
+	}
+
+	res := h.deliver(t, w.key, &htypes.MsgFreeze{Address: w.addr.String()})
+	require.Zero(t, res.Code, res.Log)
+	require.True(t, h.pending(t, w.addr))
+
+	amt := sdk.NewCoins(coin(1_000))
+	wBefore, mBefore := h.balance(w.addr), h.balance(m.addr)
+
+	// The ante handler rejects w's other messages, a second MsgFreeze too,
+	// before the fee is deducted.
+	res = h.deliver(t, w.key, banktypes.NewMsgSend(w.addr, n.addr, amt))
+	requireFrozenWalletErr(t, res)
+	res = h.deliver(t, w.key, &htypes.MsgFreeze{Address: w.addr.String()})
+	requireFrozenWalletErr(t, res)
+	require.Equal(t, wBefore, h.balance(w.addr), "w pays no fee")
+
+	// The send restriction rejects coins sent to w. It runs after the ante
+	// handler, so n still pays the fee.
+	nBefore := h.balance(n.addr)
+	res = h.deliver(t, n.key, banktypes.NewMsgSend(n.addr, w.addr, amt))
+	requireFrozenWalletErr(t, res)
+	require.Equal(t, nBefore.Sub(coin(10)), h.balance(n.addr), "n pays only the fee")
+	require.Equal(t, wBefore, h.balance(w.addr))
+
+	// A frozen recipient fails the whole multi-send.
+	nBefore = h.balance(n.addr)
+	multi := banktypes.NewMsgMultiSend(
+		banktypes.NewInput(n.addr, amt.Add(amt...)),
+		[]banktypes.Output{banktypes.NewOutput(m.addr, amt), banktypes.NewOutput(w.addr, amt)},
+	)
+	res = h.deliver(t, n.key, multi)
+	requireFrozenWalletErr(t, res)
+	require.Equal(t, nBefore.Sub(coin(10)), h.balance(n.addr), "n pays only the fee")
+	require.Equal(t, mBefore, h.balance(m.addr))
+	require.Equal(t, wBefore, h.balance(w.addr))
+
+	// The params allow MsgCloseDeployment, so it passes the ante handler,
+	// which deducts w's fee, and fails in the deployment module.
+	res = h.deliver(t, w.key, dvbeta.NewMsgCloseDeployment(dv1.DeploymentID{Owner: w.addr.String(), DSeq: 1}))
+	require.Equal(t, dv1.ModuleName, res.Codespace, res.Log)
+	require.Equal(t, dv1.ErrDeploymentNotFound.ABCICode(), res.Code, res.Log)
+	require.Equal(t, wBefore.Sub(coin(10)), h.balance(w.addr), "w pays the fee")
+}
+
+// A payout from a module account reaches a frozen wallet, as a gov deposit
+// refund does, unless it comes from the IBC transfer module account, which
+// delivers IBC receives.
+func TestHoldModulePayoutsToFrozenWallet(t *testing.T) {
+	h := newSuite(t)
+	w := newActor("hold module payee").addr
+	h.fund(t, w, sdk.NewCoins(coin(1_000_000)))
+	h.addPending(t, w)
+	require.True(t, h.pending(t, w))
+
+	ctx := h.ctx()
+	bank := h.a.Keepers.Cosmos.Bank
+	payout := sdk.NewCoins(coin(1_000))
+	wBefore := h.balance(w)
+
+	require.NoError(t, bank.MintCoins(ctx, minttypes.ModuleName, payout))
+	require.NoError(t, bank.SendCoinsFromModuleToModule(ctx, minttypes.ModuleName, govtypes.ModuleName, payout))
+	require.NoError(t, bank.SendCoinsFromModuleToAccount(ctx, govtypes.ModuleName, w, payout))
+	require.Equal(t, wBefore.Add(coin(1_000)), h.balance(w))
+	require.True(t, h.held(t, w).IsZero())
+	h.requireInvariant(t)
+
+	require.NoError(t, bank.MintCoins(ctx, ibctransfertypes.ModuleName, payout))
+	err := bank.SendCoinsFromModuleToAccount(ctx, ibctransfertypes.ModuleName, w, payout)
+	require.ErrorIs(t, err, htypes.ErrFrozenWallet)
+	require.Equal(t, wBefore.Add(coin(1_000)), h.balance(w))
 }
 
 func TestHoldZeroHeightExport(t *testing.T) {
@@ -629,4 +873,39 @@ func TestHoldModuleAccountAtGenesis(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, g.PendingWallets)
 	require.Empty(t, g.Balances)
+}
+
+// The freeze decorator fails closed when the codec cannot resolve a message's
+// signers, so every transaction carrying such a message would fail. Every
+// message a Msg service takes must resolve its signers.
+func TestHoldMessagesResolveSigners(t *testing.T) {
+	h := newSuite(t)
+
+	require.NoError(t, h.a.InterfaceRegistry().SigningContext().Validate())
+}
+
+// jsonOnly hides every method of the codec it wraps but codec.JSONCodec's, as
+// a codec without an interface registry would.
+type jsonOnly struct{ codec.JSONCodec }
+
+// validate-genesis checks hold's allowed messages against the app's registry,
+// as InitChain does, so a mistyped entry fails before the chain starts. The
+// app builds hold's AppModuleBasic without a codec, so the check uses the one
+// validate-genesis passes in; a codec without a registry skips it.
+func TestHoldValidateGenesisChecksRegistry(t *testing.T) {
+	h := newSuite(t)
+	cdc, txCfg := h.a.AppCodec(), h.a.TxConfig()
+	basic := hold.AppModuleBasic{}
+
+	require.NoError(t, basic.ValidateGenesis(cdc, txCfg, basic.DefaultGenesis(cdc)))
+
+	g := htypes.DefaultGenesisState()
+	g.Params.AllowedMsgs = append(g.Params.AllowedMsgs, "/akash.hold.v1.MsgNope")
+	bz := cdc.MustMarshalJSON(g)
+
+	err := basic.ValidateGenesis(cdc, txCfg, bz)
+	require.ErrorIs(t, err, htypes.ErrInvalidParam)
+	require.ErrorContains(t, err, "/akash.hold.v1.MsgNope is not a registered message")
+
+	require.NoError(t, basic.ValidateGenesis(jsonOnly{cdc}, txCfg, bz))
 }

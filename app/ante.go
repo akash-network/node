@@ -14,7 +14,7 @@ import (
 // HandlerOptions extends the SDK's AnteHandler options
 type HandlerOptions struct {
 	ante.HandlerOptions
-	CDC        codec.BinaryCodec
+	CDC        codec.Codec
 	GovKeeper  *govkeeper.Keeper
 	HoldKeeper holdkeeper.Keeper
 }
@@ -51,13 +51,17 @@ func NewAnteHandler(options HandlerOptions) (sdk.AnteHandler, error) {
 		return nil, sdkerrors.ErrLogic.Wrap("akash hold keeper is required for ante builder")
 	}
 
+	if options.CDC == nil {
+		return nil, sdkerrors.ErrLogic.Wrap("codec is required for ante builder")
+	}
+
 	anteDecorators := []sdk.AnteDecorator{
 		ante.NewSetUpContextDecorator(), // outermost AnteDecorator. SetUpContext must be called first
 		ante.NewValidateBasicDecorator(),
 		ante.NewTxTimeoutHeightDecorator(),
 		ante.NewValidateMemoDecorator(options.AccountKeeper),
 		sinkkeeper.NewDepositDecorator(),
-		holdkeeper.NewWithdrawAddressDecorator(options.HoldKeeper),
+		holdkeeper.NewFreezeDecorator(options.HoldKeeper, options.CDC),
 		ante.NewConsumeGasForTxSizeDecorator(options.AccountKeeper),
 		ante.NewDeductFeeDecorator(options.AccountKeeper, options.BankKeeper, options.FeegrantKeeper, nil),
 		ante.NewSetPubKeyDecorator(options.AccountKeeper), // SetPubKeyDecorator must be called before all signature verification decorators
