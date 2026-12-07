@@ -1,21 +1,20 @@
 ---
 name: github
 on:
-  - pull_request_target
+  pull_request_target:
+    types: [opened, synchronize, reopened]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   labeler:
     permissions:
-      contents: read  # for actions/labeler to determine modified files
+      contents: read  # for actions/labeler to read config and determine modified files
       pull-requests: write  # for actions/labeler to add labels to PRs
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/labeler@v5
         with:
           configuration-path: .github/labeler.yaml
-          repo-token: "${{ secrets.GITHUB_TOKEN }}"
-          dot: true

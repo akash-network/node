@@ -14,6 +14,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
+	bmetypes "pkg.akt.dev/go/node/bme/v1"
 	htypes "pkg.akt.dev/go/node/hold/v1"
 
 	"pkg.akt.dev/node/v2/app"
@@ -90,4 +91,30 @@ func TestUpgradeFreezesPendingWallets(t *testing.T) {
 	params, err := hold.GetParams(ctx)
 	require.NoError(t, err)
 	require.Equal(t, htypes.DefaultParams(), params)
+}
+
+// v2.3.0's bme params have no act_dest, which would leave accounts unable to
+// send ACT anywhere while ACT sends are disabled. The upgrade writes the
+// default, escrow and bme, and keeps every other bme param.
+func TestUpgradeSetsACTDest(t *testing.T) {
+	a, ctx := preUpgrade(t, nil)
+
+	before := bmetypes.DefaultParams()
+	before.ActDest = nil
+	before.MintSpreadBps = 30
+	require.NoError(t, a.Keepers.Akash.Bme.SetParams(ctx, before))
+
+	up, err := utypes.GetUpgradesList()[upgrade.UpgradeName](log.NewNopLogger(), a.App)
+	require.NoError(t, err)
+
+	plan := upgradetypes.Plan{Name: upgrade.UpgradeName, Height: ctx.BlockHeight()}
+	_, err = up.UpgradeHandler()(ctx, plan, a.MM.GetVersionMap())
+	require.NoError(t, err)
+
+	want := before
+	want.ActDest = bmetypes.DefaultParams().ActDest
+
+	got, err := a.Keepers.Akash.Bme.GetParams(ctx)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
 }

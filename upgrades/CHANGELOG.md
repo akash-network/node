@@ -61,6 +61,23 @@ Frozen-set lookups charge no gas, so each `MsgSetWithdrawAddress` and each
 distribution payout costs 1000 gas less than in v2.3.0. There are no store
 changes and no migrations; hold stays at consensus version 1.
 
+While ACT sends are disabled, as on mainnet, modules may move an account's ACT
+only to the addresses in bme's new `act_dest` param. The send-enabled flag was
+checked only by bank's `MsgSend` and `MsgMultiSend`, IBC transfers, contract
+funds and vesting accounts, so `MsgDepositValidatorRewardsPool`,
+`MsgFundCommunityPool` and fees paid in ACT moved it between accounts. The two
+messages now fail with bank's `ErrSendDisabled`; a fee in ACT fails fee
+deduction, which reports `ErrInsufficientFunds` with the same reason. Listing an
+address in `act_dest` does not let accounts send it ACT: those paths still check
+the flag. Payouts from module accounts are unaffected: escrow still pays a
+tenant's deposit to the provider of its lease, and ACT already in distribution
+is still paid out. The checks charge no gas.
+
+The handler rewrites bme's params in place, without a migration: it sets
+`act_dest` to the escrow and bme module accounts, for deposits and burns, and
+keeps every other bme param. Governance can change the list; removing escrow's
+address stops ACT deposits.
+
 ##### v2.3.0
 
 ###### Description
