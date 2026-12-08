@@ -461,7 +461,7 @@ function prepare_state() {
 						# shellcheck disable=SC2086
 						wget -q -O - "${GENESIS_URL}" | pv $pv_args | eval "$tar_cmd"
 					else
-						wget -q --show-progress -O "$genesis_file" "${GENESIS_URL}"
+						wget -q --progress=dot:mega -O "$genesis_file" "${GENESIS_URL}"
 					fi
 				else
 					echo "unable to download genesis"
@@ -481,7 +481,7 @@ function prepare_state() {
 
 				echo "Downloading snapshot to [$sfile] from $file_url..."
 
-				wget --show-progress -q -O "$sfile" "$file_url"
+				wget --progress=dot:giga -q -O "$sfile" "$file_url"
 			fi
 
 			snap_file=${validators_dir}/$(find "$validators_dir" -name "snapshot.*" -type f -exec basename {} \;)
