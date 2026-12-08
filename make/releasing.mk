@@ -2,7 +2,6 @@ GON_CONFIGFILE           ?= gon.json
 
 GORELEASER_VERBOSE       ?= false
 GORELEASER_IMAGE         := ghcr.io/goreleaser/goreleaser-cross:$(GOTOOLCHAIN_SEMVER)
-GORELEASER_RELEASE       ?= false
 GORELEASER_MOUNT_CONFIG  ?= false
 GORELEASER_SKIP          := $(subst $(COMMA),$(SPACE),$(GORELEASER_SKIP))
 RELEASE_DOCKER_IMAGE     ?= ghcr.io/akash-network/node
