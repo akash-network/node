@@ -57,9 +57,15 @@ jobs:
       - name: detect release tag
         run: echo "RELEASE_TAG=${GITHUB_REF#refs/tags/}" >> $GITHUB_ENV
       - name: configure variables
+        env:
+          SNAPSHOT_SOURCE: ${{ vars.SNAPSHOT_SOURCE }}
         run: |
           test_required=$(./script/upgrades.sh test-required ${{ env.RELEASE_TAG }})
           echo "TEST_REQUIRED=$test_required" >> $GITHUB_ENV
+          # The SNAPSHOT_SOURCE repository variable, when set, overrides make's default.
+          if [[ -n "$SNAPSHOT_SOURCE" ]]; then
+            echo "SNAPSHOT_SOURCE=$SNAPSHOT_SOURCE" >> "$GITHUB_ENV"
+          fi
       - name: run test
         id: test
         if: env.TEST_REQUIRED != ''
