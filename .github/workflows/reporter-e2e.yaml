@@ -1,0 +1,88 @@
+---
+name: reporter-e2e
+
+on:
+  pull_request:
+    paths:
+      - operator/**
+      - cmd/akt-reporter/**
+      - cmd/akash/**
+      - x/**
+      - app/**
+      - contracts/solana/**
+      - tests/e2e/reporter/**
+      - make/**
+      - Makefile
+      - go.mod
+      - go.sum
+      - .github/workflows/reporter-e2e.yaml
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reporter-e2e-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full-stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: "2"
+      GOMAXPROCS: "4"
+      GOFLAGS: -p=2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free space for the two-chain build
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          docker-images: false
+          swap-storage: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+      - uses: ./.github/actions/setup-ubuntu
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - name: Install contract build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler libssl-dev pkg-config libudev-dev libclang-dev clang cmake bzip2
+          rustup toolchain install 1.89.0 --profile minimal --component rustfmt,clippy
+          bash contracts/solana/scripts/install-anchor.sh
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Install the release-pinned Solana toolchain
+        run: |
+          mkdir -p .cache/solana/toolchain
+          curl -fsSL --retry 3 -o .cache/solana/toolchain/agave.tar.bz2 \
+            https://github.com/anza-xyz/agave/releases/download/v2.3.13/solana-release-x86_64-unknown-linux-gnu.tar.bz2
+          echo 'c43539ebdf6942472e8b87635d6ea55f428a51e3d0219f7b6f720fc6b19fade0  .cache/solana/toolchain/agave.tar.bz2' | sha256sum --check
+          tar -xjf .cache/solana/toolchain/agave.tar.bz2 -C .cache/solana/toolchain --strip-components=1
+          rm .cache/solana/toolchain/agave.tar.bz2
+          echo "$GITHUB_WORKSPACE/.cache/solana/toolchain/bin" >> "$GITHUB_PATH"
+      - name: Build the pinned development stack
+        run: make reporter-e2e-setup
+      - name: Verify Solana observations against the native sink
+        run: make test-reporter-solana
+      - name: Run Go reporters on both local chains, including restart
+        run: make test-reporter-e2e
+      - name: Upload public results only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporter-e2e
+          include-hidden-files: true
+          path: |
+            .cache/tests/reporter-stack-*/*.log
+            .cache/tests/reporter-stack-*/*.json
+            .cache/tests/reporter-stack-result-*/*.json
+            .cache/tests/reporter-stack-result-*/*.log
+            .cache/solana/run/sink-proof-v2.*/*.json
+          if-no-files-found: warn

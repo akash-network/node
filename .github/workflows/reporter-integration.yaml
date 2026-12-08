@@ -1,0 +1,37 @@
+---
+name: reporter-integration
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  kms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check test result enforcement
+        run: python3 -B tests/e2e/reporter/results_test.py
+      - name: Run both remote signing schemes against Cosmos-KMS
+        run: python3 -B tests/e2e/reporter/kms.py
+      - name: Upload public integration results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporter-kms
+          include-hidden-files: true
+          path: |
+            .cache/tests/reporter-kms-*/*.log
+            .cache/tests/reporter-kms-*/tests.json
+            .cache/tests/reporter-kms-*/result.json
+          if-no-files-found: error
