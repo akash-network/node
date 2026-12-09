@@ -1,3 +1,5 @@
+//go:build e2e.integration
+
 package sink_test
 
 import (
@@ -14,14 +16,12 @@ import (
 	sinkkeeper "pkg.akt.dev/node/v2/x/sink/keeper"
 )
 
-// Optional cross-runtime test. SINK_REPORTER_FIXTURE names a JSON file with
+// Cross-runtime integration test. SINK_REPORTER_FIXTURE names a JSON file with
 // three signed MsgReportOutcome transactions, produced outside Go by reporters
 // that observed the mint of the transfer created here on a local Solana validator.
 func TestSinkAcceptsSolanaObserverReports(t *testing.T) {
 	path := os.Getenv("SINK_REPORTER_FIXTURE")
-	if path == "" {
-		t.Skip("SINK_REPORTER_FIXTURE is not set")
-	}
+	require.NotEmpty(t, path, "SINK_REPORTER_FIXTURE is required; run make test-reporter-solana")
 
 	data, err := os.ReadFile(path) //nolint:gosec // test fixture named by the caller
 	require.NoError(t, err)

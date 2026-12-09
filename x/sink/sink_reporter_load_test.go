@@ -1,3 +1,5 @@
+//go:build e2e.perf
+
 package sink_test
 
 import (
@@ -66,10 +68,6 @@ func cpuModel() string {
 // height-pinned Transfer queries, so the node must serve at least loadMinQPS of them from loadClients concurrent
 // clients over loadTransfers transfers. Only the query phase is measured.
 func TestReporterNodeLoad(t *testing.T) {
-	if os.Getenv("REPORTER_PERF") != "1" {
-		t.Skip("set REPORTER_PERF=1 to run the node-load benchmark")
-	}
-
 	setupStart := time.Now()
 	h := setupReportingTestSuite(t)
 

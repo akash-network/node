@@ -71,6 +71,9 @@ jobs:
           version: v2.17.1
           args: check -f .goreleaser-reporter.yaml
 
+  reporter-integration:
+    uses: ./.github/workflows/reporter-integration.yaml
+
   lint-go:
     runs-on: ubuntu-latest
     steps:

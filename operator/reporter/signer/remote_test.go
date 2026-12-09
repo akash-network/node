@@ -139,7 +139,10 @@ func newTestPKI(t *testing.T) *testPKI {
 
 	writePEM := func(name, typ string, der []byte) string {
 		path := filepath.Join(dir, name)
-		require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der}), 0o600))
+		require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{
+			Type:  typ,
+			Bytes: der,
+		}), 0o600))
 
 		return path
 	}
@@ -153,12 +156,15 @@ func newTestPKI(t *testing.T) *testPKI {
 	pool.AddCert(caCert)
 
 	return &testPKI{
-		dir:        dir,
-		caFile:     writePEM("ca.pem", "CERTIFICATE", caDER),
-		certFile:   writePEM("client.pem", "CERTIFICATE", cliDER),
-		keyFile:    writePEM("client-key.pem", "EC PRIVATE KEY", cliKeyDER),
-		serverCert: tls.Certificate{Certificate: [][]byte{srvDER}, PrivateKey: srvKey},
-		pool:       pool,
+		dir:      dir,
+		caFile:   writePEM("ca.pem", "CERTIFICATE", caDER),
+		certFile: writePEM("client.pem", "CERTIFICATE", cliDER),
+		keyFile:  writePEM("client-key.pem", "EC PRIVATE KEY", cliKeyDER),
+		serverCert: tls.Certificate{
+			Certificate: [][]byte{srvDER},
+			PrivateKey:  srvKey,
+		},
+		pool: pool,
 	}
 }
 
@@ -167,7 +173,10 @@ func newTestPKI(t *testing.T) *testPKI {
 func serve(t *testing.T, pki *testPKI, f *fakeKMS, requireClient bool) string {
 	t.Helper()
 
-	cfg := &tls.Config{Certificates: []tls.Certificate{pki.serverCert}, MinVersion: tls.VersionTLS12}
+	cfg := &tls.Config{
+		Certificates: []tls.Certificate{pki.serverCert},
+		MinVersion:   tls.VersionTLS12,
+	}
 	if requireClient {
 		cfg.ClientAuth = tls.RequireAndVerifyClientCert
 		cfg.ClientCAs = pki.pool
@@ -231,7 +240,12 @@ func reporterOf(priv *secp256k1.PrivateKey) sdk.AccAddress {
 }
 
 func remoteOpts(pki *testPKI, addr string) RemoteOptions {
-	return RemoteOptions{Address: addr, KeyID: testKeyID, CAFile: pki.caFile, Timeout: 5 * time.Second}
+	return RemoteOptions{
+		Address: addr,
+		KeyID:   testKeyID,
+		CAFile:  pki.caFile,
+		Timeout: 5 * time.Second,
+	}
 }
 
 func closeSigner(t *testing.T, s Signer) {
@@ -261,7 +275,11 @@ func TestRemoteSchemes(t *testing.T) {
 			pki := newTestPKI(t)
 			priv := newPriv(t)
 			f := &fakeKMS{
-				key:  &kmspb.Key{Id: testKeyID, Pubkey: priv.PubKey().SerializeCompressed(), Scheme: tc.scheme},
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: priv.PubKey().SerializeCompressed(),
+					Scheme: tc.scheme,
+				},
 				sign: tc.signer(priv),
 			}
 			addr := serve(t, pki, f, false)
@@ -292,7 +310,11 @@ func TestRemoteSchemes(t *testing.T) {
 		pki := newTestPKI(t)
 		priv := newPriv(t)
 		f := &fakeKMS{
-			key:  &kmspb.Key{Id: testKeyID, Pubkey: priv.PubKey().SerializeCompressed(), Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+			key: &kmspb.Key{
+				Id:     testKeyID,
+				Pubkey: priv.PubKey().SerializeCompressed(),
+				Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+			},
 			sign: rsSigner(priv),
 		}
 		addr := serve(t, pki, f, true)
@@ -328,23 +350,39 @@ func TestRemoteRejects(t *testing.T) {
 			wantErr string
 		}{
 			{
-				name:    "a key that does not derive reporter",
-				key:     &kmspb.Key{Id: testKeyID, Pubkey: other.PubKey().SerializeCompressed(), Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+				name: "a key that does not derive reporter",
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: other.PubKey().SerializeCompressed(),
+					Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+				},
 				wantErr: "signer does not match reporter",
 			},
 			{
-				name:    "scheme ED25519",
-				key:     &kmspb.Key{Id: testKeyID, Pubkey: compressed, Scheme: kmspb.SignatureScheme_ED25519},
+				name: "scheme ED25519",
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: compressed,
+					Scheme: kmspb.SignatureScheme_ED25519,
+				},
 				wantErr: "unsupported signature scheme",
 			},
 			{
-				name:    "an uncompressed key",
-				key:     &kmspb.Key{Id: testKeyID, Pubkey: priv.PubKey().SerializeUncompressed(), Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+				name: "an uncompressed key",
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: priv.PubKey().SerializeUncompressed(),
+					Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+				},
 				wantErr: "33-byte compressed",
 			},
 			{
-				name:    "a key off the curve",
-				key:     &kmspb.Key{Id: testKeyID, Pubkey: append([]byte{0x02}, make([]byte, 32)...), Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+				name: "a key off the curve",
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: append([]byte{0x02}, make([]byte, 32)...),
+					Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+				},
 				wantErr: "invalid secp256k1 public key",
 			},
 			{
@@ -354,7 +392,11 @@ func TestRemoteRejects(t *testing.T) {
 			},
 			{
 				name: "a server with an untrusted certificate",
-				key:  &kmspb.Key{Id: testKeyID, Pubkey: compressed, Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: compressed,
+					Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+				},
 				opts: func(o *RemoteOptions, _ *testPKI) {
 					o.CAFile = newTestPKI(t).caFile
 				},
@@ -362,7 +404,11 @@ func TestRemoteRejects(t *testing.T) {
 			},
 			{
 				name: "a server name the certificate does not cover",
-				key:  &kmspb.Key{Id: testKeyID, Pubkey: compressed, Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: compressed,
+					Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+				},
 				opts: func(o *RemoteOptions, _ *testPKI) {
 					o.ServerName = "other.test"
 				},
@@ -370,21 +416,33 @@ func TestRemoteRejects(t *testing.T) {
 			},
 			{
 				name: "a cert file without a key file",
-				key:  &kmspb.Key{Id: testKeyID, Pubkey: compressed, Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: compressed,
+					Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+				},
 				opts: func(o *RemoteOptions, p *testPKI) {
 					o.CertFile = p.certFile
 				},
 				wantErr: "cert-file and key-file must be set together",
 			},
 			{
-				name:    "a server that requires a client certificate",
-				key:     &kmspb.Key{Id: testKeyID, Pubkey: compressed, Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+				name: "a server that requires a client certificate",
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: compressed,
+					Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+				},
 				mtls:    true,
 				wantErr: errGetKey,
 			},
 			{
 				name: "a missing CA file",
-				key:  &kmspb.Key{Id: testKeyID, Pubkey: compressed, Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: compressed,
+					Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+				},
 				opts: func(o *RemoteOptions, p *testPKI) {
 					o.CAFile = filepath.Join(p.dir, "missing.pem")
 				},
@@ -392,7 +450,11 @@ func TestRemoteRejects(t *testing.T) {
 			},
 			{
 				name: "no timeout",
-				key:  &kmspb.Key{Id: testKeyID, Pubkey: compressed, Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+				key: &kmspb.Key{
+					Id:     testKeyID,
+					Pubkey: compressed,
+					Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+				},
 				opts: func(o *RemoteOptions, _ *testPKI) {
 					o.Timeout = 0
 				},
@@ -403,7 +465,10 @@ func TestRemoteRejects(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				pki := newTestPKI(t)
-				addr := serve(t, pki, &fakeKMS{key: tc.key, sign: rsSigner(priv)}, tc.mtls)
+				addr := serve(t, pki, &fakeKMS{
+					key:  tc.key,
+					sign: rsSigner(priv),
+				}, tc.mtls)
 
 				opts := remoteOpts(pki, addr)
 				if tc.opts != nil {
@@ -448,7 +513,11 @@ func TestRemoteRejects(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				pki := newTestPKI(t)
 				f := &fakeKMS{
-					key:  &kmspb.Key{Id: testKeyID, Pubkey: priv.PubKey().SerializeCompressed(), Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1},
+					key: &kmspb.Key{
+						Id:     testKeyID,
+						Pubkey: priv.PubKey().SerializeCompressed(),
+						Scheme: kmspb.SignatureScheme_ECDSA_SECP256K1,
+					},
 					sign: tc.sign,
 				}
 				addr := serve(t, pki, f, false)
@@ -486,7 +555,11 @@ func TestRemoteSignBytesLimit(t *testing.T) {
 		pki := newTestPKI(t)
 		priv := newPriv(t)
 		f := &fakeKMS{
-			key:  &kmspb.Key{Id: testKeyID, Pubkey: priv.PubKey().SerializeCompressed(), Scheme: scheme},
+			key: &kmspb.Key{
+				Id:     testKeyID,
+				Pubkey: priv.PubKey().SerializeCompressed(),
+				Scheme: scheme,
+			},
 			sign: sign(priv),
 		}
 		addr := serve(t, pki, f, false)
@@ -536,157 +609,4 @@ func TestRemoteSignBytesLimit(t *testing.T) {
 		payloads, _ := f.seen()
 		require.Equal(t, [][]byte{digest[:]}, payloads)
 	})
-}
-
-// kmsGateKey is one REPORTER_KMS_KEYS entry: a key ID and the scheme GetKey
-// must report for it.
-type kmsGateKey struct {
-	id     string
-	scheme kmspb.SignatureScheme
-}
-
-// parseKMSGateKeys reads REPORTER_KMS_KEYS entries of the form id:SCHEME,
-// separated by commas. Empty entries are skipped.
-func parseKMSGateKeys(t *testing.T, raw string) []kmsGateKey {
-	t.Helper()
-
-	var keys []kmsGateKey
-
-	for _, entry := range strings.Split(raw, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-
-		id, name, ok := strings.Cut(entry, ":")
-		require.True(t, ok, "REPORTER_KMS_KEYS entry %q is not id:SCHEME", entry)
-
-		scheme, known := kmspb.SignatureScheme_value[name]
-		require.True(t, known, "REPORTER_KMS_KEYS entry %q names an unknown scheme", entry)
-
-		keys = append(keys, kmsGateKey{id: id, scheme: kmspb.SignatureScheme(scheme)})
-	}
-
-	return keys
-}
-
-// The release gate's environment variables.
-const (
-	envKMSAddr     = "REPORTER_KMS_ADDR"
-	envKMSCA       = "REPORTER_KMS_CA"
-	envKMSKeys     = "REPORTER_KMS_KEYS"
-	envKMSRequired = "REPORTER_KMS_REQUIRED"
-)
-
-func TestKMSGateMissing(t *testing.T) {
-	env := func(vars map[string]string) func(string) string {
-		return func(k string) string { return vars[k] }
-	}
-	all := map[string]string{
-		envKMSAddr: "127.0.0.1:9443",
-		envKMSCA:   "/ca.pem",
-		envKMSKeys: "secp:ECDSA_SECP256K1",
-	}
-
-	missing, required := kmsGateMissing(env(map[string]string{}))
-	require.False(t, required)
-	require.Equal(t, []string{envKMSAddr, envKMSCA, envKMSKeys}, missing)
-
-	missing, required = kmsGateMissing(env(map[string]string{envKMSRequired: "1", envKMSAddr: "127.0.0.1:9443"}))
-	require.True(t, required)
-	require.Equal(t, []string{envKMSCA, envKMSKeys}, missing)
-
-	all[envKMSRequired] = "1"
-	missing, required = kmsGateMissing(env(all))
-	require.True(t, required)
-	require.Empty(t, missing)
-}
-
-// kmsGateMissing returns the release gate's variables that are not set, and whether REPORTER_KMS_REQUIRED=1 makes
-// them all required.
-func kmsGateMissing(getenv func(string) string) (missing []string, required bool) {
-	for _, k := range []string{envKMSAddr, envKMSCA, envKMSKeys} {
-		if strings.TrimSpace(getenv(k)) == "" {
-			missing = append(missing, k)
-		}
-	}
-
-	return missing, getenv(envKMSRequired) == "1"
-}
-
-// TestRemoteAgainstKMS is the release gate against a real kms binary (Task
-// 27). It needs REPORTER_KMS_ADDR, REPORTER_KMS_CA and REPORTER_KMS_KEYS, the
-// last as id:SCHEME entries, for example
-// secp-eth:ECDSA_SECP256K1ETH,secp:ECDSA_SECP256K1. Without REPORTER_KMS_ADDR
-// it skips, unless REPORTER_KMS_REQUIRED=1, which the release workflow sets:
-// then any missing variable fails it.
-func TestRemoteAgainstKMS(t *testing.T) {
-	if missing, required := kmsGateMissing(os.Getenv); required && len(missing) > 0 {
-		t.Fatalf("REPORTER_KMS_REQUIRED=1, but %s not set", strings.Join(missing, ", "))
-	}
-
-	addr := os.Getenv(envKMSAddr)
-	if addr == "" {
-		t.Skip("REPORTER_KMS_ADDR is not set")
-	}
-
-	keys := parseKMSGateKeys(t, os.Getenv(envKMSKeys))
-	require.NotEmpty(t, keys, "REPORTER_KMS_KEYS lists no keys")
-
-	creds, err := remoteCredentials(RemoteOptions{CAFile: os.Getenv(envKMSCA)})
-	require.NoError(t, err)
-
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(creds))
-	require.NoError(t, err)
-	defer func() { require.NoError(t, conn.Close()) }()
-
-	client := kmspb.NewSignerServiceClient(conn)
-
-	for _, key := range keys {
-		id := key.id
-
-		t.Run(id, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-
-			resp, err := client.GetKey(ctx, &kmspb.GetKeyRequest{Id: id})
-			require.NoError(t, err)
-			require.Equal(t, key.scheme, resp.GetKey().GetScheme())
-
-			pub, err := parseRemoteKey(resp.GetKey().GetPubkey())
-			require.NoError(t, err)
-			reporter := sdk.AccAddress(pub.Address())
-
-			s, err := NewRemote(ctx, RemoteOptions{
-				Address: addr,
-				KeyID:   id,
-				CAFile:  os.Getenv(envKMSCA),
-				Timeout: 30 * time.Second,
-			}, reporter)
-			require.NoError(t, err)
-			defer closeSigner(t, s)
-
-			require.True(t, s.Address().Equals(reporter))
-
-			docs := [][]byte{[]byte("akt-reporter release gate sign doc")}
-
-			switch key.scheme {
-			case kmspb.SignatureScheme_ECDSA_SECP256K1:
-				require.Equal(t, 4096, SignBytesLimit(s))
-				docs = append(docs, []byte(strings.Repeat("a", 4096)))
-			case kmspb.SignatureScheme_ECDSA_SECP256K1ETH:
-				require.Equal(t, 0, SignBytesLimit(s))
-				docs = append(docs, []byte(strings.Repeat("e", 16*1024)))
-			}
-
-			for _, signBytes := range docs {
-				sig, err := s.Sign(ctx, signBytes)
-				require.NoError(t, err, "sign %d bytes", len(signBytes))
-
-				out, err := NormalizeAndVerify(s.PubKey(), signBytes, sig)
-				require.NoError(t, err)
-				require.Equal(t, sig, out)
-			}
-		})
-	}
 }
