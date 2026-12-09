@@ -4,9 +4,12 @@
 import json
 import os
 from pathlib import Path
+import re
+import secrets
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -57,6 +60,7 @@ def main():
         "AWS_ROLE_ARN",
     ):
         env.pop(name, None)
+    owner = secrets.token_hex(16)
     container = None
     child = None
     failures = []
@@ -86,7 +90,14 @@ def main():
         )
         return result.stdout.strip() if capture else None
 
+    launching = False
+    pending_signal = None
+
     def interrupted(signum, _frame):
+        nonlocal pending_signal
+        if launching:
+            pending_signal = signum
+            return
         raise RuntimeError(f"interrupted by signal {signum}")
 
     handlers = {
@@ -100,6 +111,8 @@ def main():
                 "--detach",
                 "--name",
                 run.name,
+                "--label",
+                f"akt.reporter-kms.owner={owner}",
                 "--cidfile",
                 str(private / "container.id"),
                 "--publish",
@@ -259,12 +272,9 @@ def main():
         (home / "secp-eth.hex").write_text(
             command(["openssl", "rand", "-hex", "32"], capture=True) + "\n"
         )
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
         (home / "kms.yaml").write_text(
             f"""grpc:
-  listen: 127.0.0.1:{port}
+  listen: 127.0.0.1:0
   tls_cert: server.pem
   tls_key: server-key.pem
   keys:
@@ -283,6 +293,7 @@ def main():
         for path in home.iterdir():
             path.chmod(0o600)
         with (run / "kms.log").open("w") as log:
+            launching = True
             child = subprocess.Popen(
                 [str(binary), "start", "--home", str(home)],
                 cwd=ROOT,
@@ -290,20 +301,31 @@ def main():
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
+            launching = False
+            if pending_signal is not None:
+                interrupted(pending_signal, None)
+            trust = ssl.create_default_context(cafile=str(home / "ca.pem"))
             deadline = time.monotonic() + 60
             while True:
                 if child.poll() is not None:
                     raise RuntimeError(
                         "Cosmos-KMS exited before readiness; see kms.log"
                     )
-                try:
-                    # The Go test below verifies TLS using the reporter's actual trust policy.
-                    with socket.create_connection(("127.0.0.1", port), timeout=1):
-                        break
-                except OSError:
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError("Cosmos-KMS listener readiness timed out")
-                    time.sleep(0.2)
+                # The pinned KMS logs listener.Addr() after binding the ephemeral port.
+                match = re.search(
+                    r"serving signerservice gRPC[^\n]*?127\.0\.0\.1:(\d+)\b",
+                    (run / "kms.log").read_text(),
+                )
+                if match:
+                    port = int(match[1])
+                    with socket.create_connection(
+                        ("127.0.0.1", port), timeout=2
+                    ) as sock:
+                        with trust.wrap_socket(sock, server_hostname="127.0.0.1"):
+                            break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Cosmos-KMS listener readiness timed out")
+                time.sleep(0.2)
             env.update(
                 {
                     "REPORTER_KMS_ADDR": f"127.0.0.1:{port}",
@@ -351,6 +373,23 @@ def main():
                 failures.append(f"Cosmos-KMS cleanup: {error}")
         if container is None and (private / "container.id").exists():
             container = (private / "container.id").read_text().strip()
+        if not container:
+            try:
+                container = command(
+                    [
+                        "docker",
+                        "ps",
+                        "-aq",
+                        "--no-trunc",
+                        "--filter",
+                        f"name=^/{run.name}$",
+                        "--filter",
+                        f"label=akt.reporter-kms.owner={owner}",
+                    ],
+                    capture=True,
+                )
+            except Exception as error:
+                failures.append(f"LocalStack lookup: {error}")
         if container:
             try:
                 with (run / "localstack.log").open("w") as log:
@@ -359,6 +398,14 @@ def main():
                 failures.append(f"LocalStack log collection: {error}")
             try:
                 command(["docker", "rm", "--force", container], capture=True)
+            except subprocess.CalledProcessError as error:
+                # Keep the daemon's reason without publishing endpoint URLs or paths.
+                detail = re.sub(
+                    r"(?i)\b[a-z][a-z0-9+.-]*://[^\s]+|(?<!\w)/[^\s]+",
+                    "[redacted endpoint]",
+                    error.stderr.strip(),
+                )
+                failures.append(f"LocalStack removal: {error}: {detail}")
             except Exception as error:
                 failures.append(f"LocalStack removal: {error}")
         if child is None or child.poll() is not None:
