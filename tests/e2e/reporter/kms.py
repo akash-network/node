@@ -221,6 +221,8 @@ def main():
                     "basicConstraints=critical,CA:TRUE",
                     "-addext",
                     "keyUsage=critical,keyCertSign",
+                    "-addext",
+                    "subjectKeyIdentifier=hash",
                 ],
                 cwd=home,
                 output=log,
@@ -245,7 +247,7 @@ def main():
                 output=log,
             )
             (home / "server.ext").write_text(
-                "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n"
+                "authorityKeyIdentifier=keyid:always\nsubjectKeyIdentifier=hash\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n"
             )
             command(
                 [
