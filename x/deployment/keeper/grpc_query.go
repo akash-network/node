@@ -62,7 +62,7 @@ func (k Querier) Deployments(c context.Context, req *types.QueryDeploymentsReque
 
 		_, pk, err := k.deployments.KeyCodec().Decode(pkBytes)
 		if err != nil {
-			return nil, status.Error(codes.Internal, err.Error())
+			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
 		resumePK = &pk
 
