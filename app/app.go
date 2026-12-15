@@ -83,7 +83,9 @@ var (
 	_ servertypes.Application = (*AkashApp)(nil)
 
 	// module accounts that are allowed to receive tokens
-	allowedReceivingModAcc = map[string]bool{}
+	allowedReceivingModAcc = map[string]bool{
+		bme.ModuleName: true,
+	}
 )
 
 // AkashApp extends ABCI application

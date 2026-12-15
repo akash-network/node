@@ -9,4 +9,6 @@ import (
 	_ "pkg.akt.dev/node/v2/upgrades/software/v2.3.0"
 	// nolint: revive
 	_ "pkg.akt.dev/node/v2/upgrades/software/v2.4.0"
+	// nolint: revive
+	_ "pkg.akt.dev/node/v2/upgrades/software/v2.4.1"
 )

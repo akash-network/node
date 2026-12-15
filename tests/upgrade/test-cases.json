@@ -1,4 +1,10 @@
 {
+    "v2.4.1": {
+        "modules": {
+        },
+        "migrations": {
+        }
+    },
     "v2.4.0": {
         "modules": {
         },
