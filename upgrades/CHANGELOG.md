@@ -40,6 +40,21 @@ Goal of the upgrade here
 Add new upgrades after this line based on the template above
 -----
 
+##### v2.4.1
+
+###### Description
+
+Moves 300,000 AKT from the community pool to the BME vault, as v2.0.0 did to
+seed it. The fall in the AKT price took the vault's collateral ratio below the
+halt threshold, which stops ACT mints; the deposit raises it. The deposit adds
+no remint credit, so it stays in the vault as a buffer. On mainnet the upgrade
+fails if the pool cannot cover the deposit; other networks skip it.
+
+The bme module account can now receive transfers from any account, so anyone can
+add AKT to the vault with an ordinary send. Only AKT counts towards the
+collateral ratio, and nothing sent there can be returned. ACT sends stay
+disabled. There are no store changes and no migrations.
+
 ##### v2.4.0
 
 ###### Description
