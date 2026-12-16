@@ -1,3 +1,5 @@
+//go:build e2e.perf
+
 package scan_test
 
 import (
@@ -34,11 +36,11 @@ const (
 // TestSteady100k runs one preview pass over the 100,000 open transfers of spec §11.4 and gates its time, its peak heap
 // and its decisions. simnode serves the workload from a subprocess, so the heap measured is the reporter's alone.
 func TestSteady100k(t *testing.T) {
-	if os.Getenv("REPORTER_PERF") != "1" {
-		t.Skip("set REPORTER_PERF=1 to run the steady-100k benchmark")
+	counts := &eventCounts{
+		messages:   map[string]int{},
+		alerts:     map[string]int{},
+		passAlerts: map[string]int{},
 	}
-
-	counts := &eventCounts{messages: map[string]int{}, alerts: map[string]int{}, passAlerts: map[string]int{}}
 	ev := events.NewWriter(counts)
 	scanner := newPreviewScanner(t, serveSteady(t), ev)
 
@@ -122,7 +124,11 @@ func serveSteady(tb testing.TB) previewNode {
 	}
 	require.NoError(tb, json.Unmarshal(line, &ready))
 
-	return previewNode{cometURL: ready.Comet, grpcAddr: ready.GRPC, solanaURL: ready.Solana}
+	return previewNode{
+		cometURL:  ready.Comet,
+		grpcAddr:  ready.GRPC,
+		solanaURL: ready.Solana,
+	}
 }
 
 // eventCounts counts a pass's events line by line as the events writer writes them, without keeping them.
@@ -217,7 +223,10 @@ type heapSampler struct {
 }
 
 func sampleHeap() *heapSampler {
-	s := &heapSampler{done: make(chan struct{}), peak: make(chan uint64)}
+	s := &heapSampler{
+		done: make(chan struct{}),
+		peak: make(chan uint64),
+	}
 
 	go func() {
 		sample := []metrics.Sample{{Name: heapMetric}}

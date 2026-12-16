@@ -218,7 +218,7 @@ A governance resolution starts a new round, so a veto after it is a new decision
 - Every batch is simulated before signing. If simulation fails at `message index: N`, message N is dropped with `{id, error}` and the rest is simulated again, for up to three rounds. A failure without a message index fails the whole batch.
 - With `gas = "auto"`, the gas limit is the simulated gas times `gas-adjustment`. A number is gas per message, so the limit is that times the message count.
 - With `gas = "auto"`, the simulated transaction declares a gas limit of 0, because the final limit is not known yet. Simulation meters no limit, and a declared 0 always passes the chain's block max gas check, which runs in simulation too.
-- Simulation runs against the latest committed block, so the limit must also cover other reporters' votes landing first in the same block, including the vote that completes the quorum. The default `gas-adjustment` of 2.0 covers that with a 10% margin. The 2.0 default is measured to cover policies of up to 5 members voting in one block; for larger policies, re-measure with `TestReporterGasMeasure` (`SINK_GAS_MEASURE=1 go test -run TestReporterGasMeasure ./x/sink/`) and raise `gas-adjustment`.
+- Simulation runs against the latest committed block, so the limit must also cover other reporters' votes landing first in the same block, including the vote that completes the quorum. The default `gas-adjustment` of 2.0 covers that with a 10% margin. The 2.0 default is measured to cover policies of up to 5 members voting in one block; for larger policies, re-measure with `TestReporterGasMeasure` (`go test -tags=e2e.perf -run TestReporterGasMeasure ./x/sink/`) and raise `gas-adjustment`.
 - The fee is `fees` when set, otherwise the gas limit times `gas-prices`. The TypeScript reporter paid `feeAmountUakt` for every single-message transaction; batching makes `gas = "auto"` with `gas-prices` the better choice.
 - **Caps.** The gas limit must be at most the gas cap and the fee at most `tx.max-fee`, which must be above 0. The gas cap is `tx.max-gas`, or the chain's consensus block max gas when that is positive and lower, because no block includes a transaction declaring more. Broadcast mode reads the block max gas at startup and logs `tx.max-gas`, `block-max-gas` and the effective `gas-cap`. A batch over a cap is halved and its second half deferred. A single message over a cap gets `{id, error}` and is not sent. A signer's sign-bytes limit is a cap of the same kind (see [the 4096-byte limit](#cosmos-kms-remote-signer)).
 
@@ -312,7 +312,7 @@ A pass over 100,000 open transfers takes at most 60 seconds on a 4-vCPU runner i
 ```bash
 make test-reporter
 GOWORK=off go test ./operator/... ./cmd/akt-reporter/...
-REPORTER_PERF=1 GOWORK=off go test ./operator/reporter/scan/ ./operator/reporter/tx/ ./x/sink/ -run 'TestSteady100k|TestReporterNodeLoad|TestNoVoteExecutesTwice'
+make test-reporter-perf
 npm run test:reporter
 npm run typecheck
 npm run test:sink
@@ -393,3 +393,9 @@ PATH=$PWD/.cache/tools/bin:$PATH GOWORK=off go generate ./operator/reporter/sign
 ```
 
 `go generate` runs the `protoc` directive in `generate.go`, which sets the Go package with `M` options, so the proto's `go_package` stays unedited. To move to a newer upstream proto, replace the file, keep the header naming the new commit, and regenerate. The remote-signer release gate then runs against a real `kms` binary.
+
+## Maintained integration and E2E tests
+
+See [reporter test suites](../../../tests/e2e/reporter/README.md) for the explicit
+KMS, performance, cross-runtime fixture and two-chain Go reporter targets.
+Ordinary `make test` does not require a remote KMS service.

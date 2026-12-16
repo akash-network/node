@@ -309,6 +309,12 @@ export async function init() {
 }
 
 export async function up(signal?: AbortSignal) {
+  const ticks = process.env.AKT_SOLANA_TICKS_PER_SLOT;
+  assert.ok(
+    ticks === undefined ||
+      (/^[1-9][0-9]*$/.test(ticks) && Number.isSafeInteger(Number(ticks))),
+    "AKT_SOLANA_TICKS_PER_SLOT must be a positive integer",
+  );
   await init();
   const wallet = await provider();
   const artifacts = join(DEPS, "ibc-contracts/ibc-solana/target/deploy");
@@ -364,6 +370,7 @@ export async function up(signal?: AbortSignal) {
         : []),
       "--limit-ledger-size",
       ledgerShreds(),
+      ...(ticks === undefined ? [] : ["--ticks-per-slot", ticks]),
       "--mint",
       web3.Keypair.generate().publicKey.toBase58(),
       "--bpf-program",

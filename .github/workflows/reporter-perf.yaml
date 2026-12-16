@@ -29,15 +29,12 @@ jobs:
       - name: Setup environment
         uses: ./.github/actions/setup-ubuntu
       - name: Run performance gates
-        run: |
-          REPORTER_PERF=1 REPORTER_PERF_OUT="$RUNNER_TEMP/perf" GOWORK=off \
-            go test ./operator/reporter/scan/ ./operator/reporter/tx/ ./x/sink/ \
-            -run 'TestSteady100k|TestReporterNodeLoad|TestNoVoteExecutesTwice' \
-            -count=1 -timeout 60m -v -p 1
+        run: make test-reporter-perf
       - name: Upload profiles and node-load report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: reporter-perf
-          path: ${{ runner.temp }}/perf
+          path: .cache/tests/reporter-perf-*/
+          include-hidden-files: true
           if-no-files-found: warn

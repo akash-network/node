@@ -25,3 +25,32 @@ reporter-snapshot:
 .PHONY: reporter-goldens
 reporter-goldens:
 	cd contracts/solana && npx tsx reporter/goldens.ts
+
+# Service-dependent tests provision disposable dependencies and reject skipped/missing tests.
+.PHONY: test-reporter-integration test-reporter-perf test-reporter-solana test-reporter-e2e
+test-reporter-integration:
+	python3 -B tests/e2e/reporter/kms.py
+
+test-reporter-perf:
+	bash tests/e2e/reporter/perf.sh
+
+test-reporter-solana:
+	bash contracts/solana/scripts/test-sink.sh
+
+# Uses the existing Solana development setup; the accelerated node is a separate test binary.
+test-reporter-e2e: akt-reporter
+	$(MAKE) bins AKASH="$(AKASH_DEVCACHE_BIN)/akash-reporter-e2e" BUILD_TAGS="$(BUILD_TAGS) sinkdev"
+	AKASH="$(AKASH_DEVCACHE_BIN)/akash-reporter-e2e" REPORTER_GO_BIN="$(AKT_REPORTER)" bash tests/e2e/reporter/stack.sh
+
+.PHONY: reporter-e2e-setup
+reporter-e2e-setup:
+	bash tests/e2e/reporter/prepare.sh
+
+# Run sequentially: the chain suites share the development toolchain and ports.
+.PHONY: test-reporter-all
+test-reporter-all:
+	$(MAKE) test-reporter
+	$(MAKE) test-reporter-integration
+	$(MAKE) test-reporter-perf
+	$(MAKE) test-reporter-solana
+	$(MAKE) test-reporter-e2e

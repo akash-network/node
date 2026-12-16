@@ -45,11 +45,30 @@ bash scripts/setup-light-client.sh --test-proxy
 
 mkdir -p "$SOLANA_RUN"
 run=$(mktemp -d "$SOLANA_RUN/contract-test.XXXXXX")
+validator_pid=
+cleanup() {
+	if [[ -n "$validator_pid" ]]; then
+		kill "$validator_pid" 2>/dev/null || true
+		for _ in $(seq 1 30); do
+			kill -0 "$validator_pid" 2>/dev/null || break
+			sleep 1
+		done
+		if kill -0 "$validator_pid" 2>/dev/null; then
+			kill -KILL "$validator_pid" 2>/dev/null || true
+		fi
+		wait "$validator_pid" 2>/dev/null || true
+	fi
+	rm -rf "$run/ledger"
+	rm -f "$run/payer-keypair.json"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 solana-keygen new --no-bip39-passphrase --silent --outfile "$run/payer-keypair.json"
 authority=$(solana-keygen pubkey "$run/payer-keypair.json")
 # Re-pin tests need more verifier deployments, each with its own client PDA.
-repin_client=$(node_modules/.bin/tsx tests/relocate-program.ts "$artifacts/ics07_tendermint.so" "$run/ics07_repin.so")
-frozen_client=$(node_modules/.bin/tsx tests/relocate-program.ts "$artifacts/ics07_tendermint.so" "$run/ics07_frozen.so" frozen)
+repin_client=$(node --import tsx tests/relocate-program.ts "$artifacts/ics07_tendermint.so" "$run/ics07_repin.so")
+frozen_client=$(node --import tsx tests/relocate-program.ts "$artifacts/ics07_tendermint.so" "$run/ics07_frozen.so" frozen)
 
 solana-test-validator --ledger "$run/ledger" --bind-address 127.0.0.1 \
 	--rpc-port "$port" --gossip-port "$((port_base + 1))" --dynamic-port-range "$((port_base + 2))-$((port_base + 50))" --faucet-port "$port_base" --mint "$authority" \
@@ -62,14 +81,6 @@ solana-test-validator --ledger "$run/ledger" --bind-address 127.0.0.1 \
 	--upgradeable-program "$frozen_client" "$run/ics07_frozen.so" "$authority" \
 	--quiet >"$run/validator.log" 2>&1 &
 validator_pid=$!
-
-cleanup() {
-	kill "$validator_pid" 2>/dev/null || true
-	wait "$validator_pid" 2>/dev/null || true
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
 ready=0
 
 # shellcheck disable=SC2034
@@ -95,4 +106,4 @@ export ANCHOR_WALLET="$run/payer-keypair.json"
 
 echo "Contract test evidence: $run"
 
-node_modules/.bin/tsx --test tests/*.test.ts
+node --import tsx --test tests/*.test.ts

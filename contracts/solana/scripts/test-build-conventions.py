@@ -85,6 +85,9 @@ class BuildConventions(unittest.TestCase):
         self.assertFalse((self.cache / "deps").exists())
 
     def test_sink_uses_selected_workspace_and_ignores_stale_modfile(self):
+        checker = self.node / "tests/e2e/reporter/results.py"
+        checker.parent.mkdir(parents=True)
+        shutil.copyfile(SOURCE.parents[1] / "tests/e2e/reporter/results.py", checker)
         stale = self.cache / "node.mod"
         stale.write_text("must never be used\n")
         workspace = self.node / "go.work"
@@ -96,6 +99,9 @@ class BuildConventions(unittest.TestCase):
 import json, os, pathlib, sys
 with open(os.environ["CALL_LOG"], "a") as output:
     output.write(json.dumps([pathlib.Path(sys.argv[0]).name, sys.argv[1:], os.getcwd(), os.environ["GOWORK"]]) + "\\n")
+if pathlib.Path(sys.argv[0]).name == "go":
+    name = sys.argv[sys.argv.index("-run") + 1].removeprefix("^").removesuffix("$")
+    print(json.dumps({"Action": "pass", "Test": name}))
 '''
         for name in ("go", "npm"):
             path = bin_dir / name
@@ -109,6 +115,9 @@ with open(os.environ["CALL_LOG"], "a") as output:
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = [json.loads(line) for line in log.read_text().splitlines()]
         self.assertEqual([call[0] for call in calls], ["go", "npm", "go"])
+        self.assertIn("-json", calls[0][1])
+        self.assertIn("-json", calls[2][1])
+        self.assertIn("-tags=e2e.integration", calls[2][1])
         for _, args, cwd, selected in calls:
             self.assertEqual(selected, str(workspace))
             self.assertFalse(any("modfile" in arg for arg in args))
