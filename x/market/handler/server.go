@@ -280,7 +280,7 @@ func (ms msgServer) CreateLease(goCtx context.Context, msg *mvbeta.MsgCreateLeas
 		return false
 	})
 
-	return &mvbeta.MsgCreateLeaseResponse{}, nil
+	return &mvbeta.MsgCreateLeaseResponse{}, err
 }
 
 func (ms msgServer) CloseLease(goCtx context.Context, msg *mvbeta.MsgCloseLease) (*mvbeta.MsgCloseLeaseResponse, error) {

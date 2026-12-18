@@ -5,6 +5,7 @@ import (
 
 	dv1 "pkg.akt.dev/go/node/deployment/v1"
 	dtypes "pkg.akt.dev/go/node/deployment/v1beta4"
+	escrowid "pkg.akt.dev/go/node/escrow/id/v1"
 	etypes "pkg.akt.dev/go/node/escrow/types/v1"
 	mv1 "pkg.akt.dev/go/node/market/v1"
 	mtypes "pkg.akt.dev/go/node/market/v1beta5"
@@ -28,6 +29,10 @@ func New(dkeeper DeploymentKeeper, mkeeper MarketKeeper) Hooks {
 }
 
 func (h *hooks) OnEscrowAccountClosed(ctx sdk.Context, obj etypes.Account) error {
+	if obj.ID.Scope == escrowid.ScopeBid {
+		return nil
+	}
+
 	id, err := dv1.DeploymentIDFromEscrowID(obj.ID)
 	if err != nil {
 		return err
