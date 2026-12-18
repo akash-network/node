@@ -57,7 +57,7 @@ require (
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
 	gotest.tools/v3 v3.5.2
-	pkg.akt.dev/go v0.6.1
+	pkg.akt.dev/go v0.6.2-0.20261218171225-4c4e6d73c542
 	pkg.akt.dev/go/cli v0.4.1
 	pkg.akt.dev/go/sdl v0.4.6
 )
