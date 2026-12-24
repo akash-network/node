@@ -75,15 +75,13 @@ function is_null {
 }
 
 function order_nat {
-	[ "$1" -lt "$2" ] && {
+	if (( ${#1} < ${#2} )); then
 		echo -1
-		return
-	}
-	[ "$1" -gt "$2" ] && {
+	elif (( ${#1} > ${#2} )); then
 		echo 1
-		return
-	}
-	echo 0
+	else
+		LC_ALL=C order_string "$1" "$2"
+	fi
 }
 
 function order_string {
