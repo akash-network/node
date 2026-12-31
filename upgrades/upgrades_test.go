@@ -5,14 +5,33 @@ import (
 	"strings"
 	"testing"
 
+	sdkmodule "github.com/cosmos/cosmos-sdk/types/module"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/mod/semver"
+
+	mv1 "pkg.akt.dev/go/node/market/v1"
+	ptypes "pkg.akt.dev/go/node/provider/v1beta4"
 
 	utypes "pkg.akt.dev/node/v2/upgrades/types"
 )
 
 func TestUpgradesRegistered(t *testing.T) {
-	require.Contains(t, utypes.GetUpgradesList(), "v2.3.0")
+	for _, version := range []string{"v2.1.0", "v2.2.0", "v2.3.0", "v2.4.0", "v2.4.1"} {
+		require.Contains(t, utypes.GetUpgradesList(), version)
+	}
+}
+
+func TestVerificationMigrationVersions(t *testing.T) {
+	versions := func(module string) []uint64 {
+		var result []uint64
+		utypes.ModuleMigrations(module, nil, func(_ string, version uint64, _ sdkmodule.MigrationHandler) {
+			result = append(result, version)
+		})
+		return result
+	}
+
+	require.ElementsMatch(t, []uint64{8, 9}, versions(mv1.ModuleName))
+	require.ElementsMatch(t, []uint64{3}, versions(ptypes.ModuleName))
 }
 
 func TestUpgradesName(t *testing.T) {

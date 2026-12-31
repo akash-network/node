@@ -1,0 +1,52 @@
+package v3_0_0
+
+import (
+	"cosmossdk.io/collections"
+	storetypes "cosmossdk.io/store/types"
+	"github.com/cosmos/cosmos-sdk/codec"
+	"github.com/cosmos/cosmos-sdk/runtime"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkmodule "github.com/cosmos/cosmos-sdk/types/module"
+
+	mv1 "pkg.akt.dev/go/node/market/v1"
+
+	utypes "pkg.akt.dev/node/v2/upgrades/types"
+	marketkeeper "pkg.akt.dev/node/v2/x/market/keeper"
+	"pkg.akt.dev/node/v2/x/market/keeper/keys"
+)
+
+type marketV10Migrations struct {
+	utypes.Migrator
+}
+
+func newMarketV10Migration(m utypes.Migrator) utypes.Migration {
+	return marketV10Migrations{Migrator: m}
+}
+
+func (m marketV10Migrations) GetHandler() sdkmodule.MigrationHandler {
+	return m.handler
+}
+
+// handler migrates market from version 9 to 10.
+func (m marketV10Migrations) handler(ctx sdk.Context) error {
+	skey := m.StoreKey().(*storetypes.KVStoreKey)
+	ssvc := runtime.NewKVStoreService(skey)
+	sb := collections.NewSchemaBuilder(ssvc)
+
+	leaseIndexes := marketkeeper.NewLeaseIndexes(sb)
+	leases := collections.NewIndexedMap(
+		sb,
+		collections.NewPrefix(keys.LeasePrefixNew),
+		"leases",
+		keys.LeasePrimaryKeyCodec,
+		codec.CollValue[mv1.Lease](m.Codec()),
+		leaseIndexes,
+	)
+	leaseStats := marketkeeper.NewProviderLeaseStatsMap(sb)
+
+	if _, err := sb.Build(); err != nil {
+		return err
+	}
+
+	return marketkeeper.BackfillProviderLeaseStats(ctx, leases, leaseStats)
+}

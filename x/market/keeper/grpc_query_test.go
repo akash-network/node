@@ -5,9 +5,13 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
+	"cosmossdk.io/collections"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -19,6 +23,7 @@ import (
 
 	"pkg.akt.dev/node/v2/testutil/state"
 	"pkg.akt.dev/node/v2/x/market/keeper"
+	"pkg.akt.dev/node/v2/x/market/keeper/keys"
 )
 
 type grpcTestSuite struct {
@@ -75,19 +80,23 @@ func TestGRPCQueryOrder(t *testing.T) {
 		{
 			"invalid request",
 			func() {
-				req = &mvbeta.QueryOrderRequest{ID: mv1.OrderID{}}
+				req = &mvbeta.QueryOrderRequest{
+					ID: mv1.OrderID{},
+				}
 			},
 			false,
 		},
 		{
 			"order not found",
 			func() {
-				req = &mvbeta.QueryOrderRequest{ID: mv1.OrderID{
-					Owner: testutil.AccAddress(t).String(),
-					DSeq:  32,
-					GSeq:  43,
-					OSeq:  25,
-				}}
+				req = &mvbeta.QueryOrderRequest{
+					ID: mv1.OrderID{
+						Owner: testutil.AccAddress(t).String(),
+						DSeq:  32,
+						GSeq:  43,
+						OSeq:  25,
+					},
+				}
 			},
 			false,
 		},
@@ -150,21 +159,26 @@ func TestGRPCQueryOrders(t *testing.T) {
 					Filters: mvbeta.OrderFilters{
 						OSeq:  37,
 						State: mvbeta.OrderActive.String(),
-					}}
+					},
+				}
 			},
 			0,
 		},
 		{
 			"query orders with state filter",
 			func() {
-				req = &mvbeta.QueryOrdersRequest{Filters: mvbeta.OrderFilters{State: mvbeta.OrderActive.String()}}
+				req = &mvbeta.QueryOrdersRequest{
+					Filters: mvbeta.OrderFilters{State: mvbeta.OrderActive.String()},
+				}
 			},
 			1,
 		},
 		{
 			"query orders with pagination",
 			func() {
-				req = &mvbeta.QueryOrdersRequest{Pagination: &sdkquery.PageRequest{Limit: 1}}
+				req = &mvbeta.QueryOrdersRequest{
+					Pagination: &sdkquery.PageRequest{Limit: 1},
+				}
 			},
 			1,
 		},
@@ -937,20 +951,24 @@ func TestGRPCQueryBid(t *testing.T) {
 		{
 			"invalid request",
 			func() {
-				req = &mvbeta.QueryBidRequest{ID: mv1.BidID{}}
+				req = &mvbeta.QueryBidRequest{
+					ID: mv1.BidID{},
+				}
 			},
 			false,
 		},
 		{
 			"bid not found",
 			func() {
-				req = &mvbeta.QueryBidRequest{ID: mv1.BidID{
-					Owner:    testutil.AccAddress(t).String(),
-					DSeq:     32,
-					GSeq:     43,
-					OSeq:     25,
-					Provider: testutil.AccAddress(t).String(),
-				}}
+				req = &mvbeta.QueryBidRequest{
+					ID: mv1.BidID{
+						Owner:    testutil.AccAddress(t).String(),
+						DSeq:     32,
+						GSeq:     43,
+						OSeq:     25,
+						Provider: testutil.AccAddress(t).String(),
+					},
+				}
 			},
 			false,
 		},
@@ -1030,21 +1048,26 @@ func TestGRPCQueryBids(t *testing.T) {
 						OSeq:     37,
 						State:    mvbeta.BidLost.String(),
 						Provider: testutil.AccAddress(t).String(),
-					}}
+					},
+				}
 			},
 			0,
 		},
 		{
 			"query bids with state filter",
 			func() {
-				req = &mvbeta.QueryBidsRequest{Filters: mvbeta.BidFilters{State: mvbeta.BidLost.String()}}
+				req = &mvbeta.QueryBidsRequest{
+					Filters: mvbeta.BidFilters{State: mvbeta.BidLost.String()},
+				}
 			},
 			1,
 		},
 		{
 			"query bids with pagination",
 			func() {
-				req = &mvbeta.QueryBidsRequest{Pagination: &sdkquery.PageRequest{Limit: 1}}
+				req = &mvbeta.QueryBidsRequest{
+					Pagination: &sdkquery.PageRequest{Limit: 1},
+				}
 			},
 			1,
 		},
@@ -1108,20 +1131,24 @@ func TestGRPCQueryLease(t *testing.T) {
 		{
 			"invalid request",
 			func() {
-				req = &mvbeta.QueryLeaseRequest{ID: mv1.LeaseID{}}
+				req = &mvbeta.QueryLeaseRequest{
+					ID: mv1.LeaseID{},
+				}
 			},
 			false,
 		},
 		{
 			"lease not found",
 			func() {
-				req = &mvbeta.QueryLeaseRequest{ID: mv1.LeaseID{
-					Owner:    testutil.AccAddress(t).String(),
-					DSeq:     32,
-					GSeq:     43,
-					OSeq:     25,
-					Provider: testutil.AccAddress(t).String(),
-				}}
+				req = &mvbeta.QueryLeaseRequest{
+					ID: mv1.LeaseID{
+						Owner:    testutil.AccAddress(t).String(),
+						DSeq:     32,
+						GSeq:     43,
+						OSeq:     25,
+						Provider: testutil.AccAddress(t).String(),
+					},
+				}
 			},
 			false,
 		},
@@ -1207,21 +1234,26 @@ func TestGRPCQueryLeases(t *testing.T) {
 						OSeq:     37,
 						State:    mv1.LeaseClosed.String(),
 						Provider: testutil.AccAddress(t).String(),
-					}}
+					},
+				}
 			},
 			0,
 		},
 		{
 			"query leases with state filter",
 			func() {
-				req = &mvbeta.QueryLeasesRequest{Filters: mv1.LeaseFilters{State: mv1.LeaseClosed.String()}}
+				req = &mvbeta.QueryLeasesRequest{
+					Filters: mv1.LeaseFilters{State: mv1.LeaseClosed.String()},
+				}
 			},
 			1,
 		},
 		{
 			"query leases with pagination",
 			func() {
-				req = &mvbeta.QueryLeasesRequest{Pagination: &sdkquery.PageRequest{Limit: 1}}
+				req = &mvbeta.QueryLeasesRequest{
+					Pagination: &sdkquery.PageRequest{Limit: 1},
+				}
 			},
 			1,
 		},
@@ -1239,4 +1271,81 @@ func TestGRPCQueryLeases(t *testing.T) {
 			require.Equal(t, tc.expLen, len(res.Leases))
 		})
 	}
+}
+
+func TestGRPCQueryProviderLeaseStats(t *testing.T) {
+	suite := setupTest(t)
+	provider := testutil.AccAddress(t)
+	blockTime := time.Date(2026, 6, 22, 10, 0, 0, 0, time.UTC)
+	suite.ctx = suite.ctx.WithBlockTime(blockTime)
+
+	ownerClosed := saveActiveLeaseForProvider(t, suite.ctx, suite.keeper, provider)
+	require.NoError(t, suite.keeper.OnLeaseClosed(suite.ctx, ownerClosed, mv1.LeaseClosed, mv1.LeaseClosedReasonOwner))
+
+	networkClosed := saveActiveLeaseForProvider(t, suite.ctx, suite.keeper, provider)
+	require.NoError(t, suite.keeper.OnLeaseClosed(suite.ctx, networkClosed, mv1.LeaseInsufficientFunds, mv1.LeaseClosedReasonInsufficientFunds))
+
+	unstable := saveActiveLeaseForProvider(t, suite.ctx, suite.keeper, provider)
+	require.NoError(t, suite.keeper.OnLeaseClosed(suite.ctx, unstable, mv1.LeaseClosed, mv1.LeaseClosedReasonUnstable))
+
+	manifestTimeout := saveActiveLeaseForProvider(t, suite.ctx, suite.keeper, provider)
+	require.NoError(t, suite.keeper.OnLeaseClosed(suite.ctx, manifestTimeout, mv1.LeaseClosed, mv1.LeaseClosedReasonManifestTimeout))
+
+	otherProviderLease := saveActiveLeaseForProvider(t, suite.ctx, suite.keeper, testutil.AccAddress(t))
+	require.NoError(t, suite.keeper.OnLeaseClosed(suite.ctx, otherProviderLease, mv1.LeaseClosed, mv1.LeaseClosedReasonUnstable))
+
+	res, err := suite.queryClient.ProviderLeaseStats(suite.ctx, &mvbeta.QueryProviderLeaseStatsRequest{
+		Provider: provider.String(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, mv1.ProviderLeaseStats{
+		TotalLeases:             4,
+		CompletedLeases:         2,
+		ProviderFaultedLeases:   2,
+		TenantClosedLeases:      1,
+		InsufficientFundsLeases: 1,
+		ProviderFaults: []mv1.ProviderLeaseStatsByReason{
+			{
+				Reason: mv1.LeaseClosedReasonUnstable,
+				Count:  1,
+			},
+			{
+				Reason: mv1.LeaseClosedReasonManifestTimeout,
+				Count:  1,
+			},
+		},
+	}, res.Stats)
+
+	emptyProvider := testutil.AccAddress(t)
+	res, err = suite.queryClient.ProviderLeaseStats(suite.ctx, &mvbeta.QueryProviderLeaseStatsRequest{
+		Provider: emptyProvider.String(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, mv1.ProviderLeaseStats{}, res.Stats)
+
+	res, err = suite.queryClient.ProviderLeaseStats(suite.ctx, &mvbeta.QueryProviderLeaseStatsRequest{
+		Provider: provider.String(),
+		Since:    blockTime.Add(time.Second),
+	})
+	require.NoError(t, err)
+	require.Equal(t, mv1.ProviderLeaseStats{}, res.Stats)
+
+	_, err = suite.queryClient.ProviderLeaseStats(suite.ctx, &mvbeta.QueryProviderLeaseStatsRequest{
+		Provider: "not-an-address",
+	})
+	require.Error(t, err)
+}
+
+func TestProviderLeaseStatsUnreadableCount(t *testing.T) {
+	suite := setupTest(t)
+	provider := testutil.AccAddress(t)
+	key := collections.Join3(provider.String(), suite.ctx.BlockTime().Unix(), int32(mv1.LeaseClosedReasonOwner))
+	bz, err := collections.EncodeKeyWithPrefix(keys.ProviderLeaseStatsPrefix, keys.ProviderLeaseStatsKeyCodec, key)
+	require.NoError(t, err)
+	suite.ctx.KVStore(suite.keeper.StoreKey()).Set(bz, []byte{1})
+
+	_, err = suite.queryClient.ProviderLeaseStats(suite.ctx, &mvbeta.QueryProviderLeaseStatsRequest{
+		Provider: provider.String(),
+	})
+	require.Equal(t, codes.Internal, status.Code(err))
 }
